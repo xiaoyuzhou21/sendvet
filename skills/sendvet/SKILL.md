@@ -61,14 +61,15 @@ at hidden sheets, hidden defined names, external data connections
 (`xl/connections.xml`, incl. embedded passwords and local paths), unaccepted revisions,
 comments, hidden slides, speaker notes, pivot caches (cached source data),
 external links to local paths, macro projects (`vbaProject`), embedded
-objects, custom XML parts, author/company metadata, and hidden text.
+objects, custom XML parts, custom document properties, author/company
+metadata, and hidden text.
 Default severities: `veryHidden` sheets, pivot caches, macros, embedded
 objects, local-path external links, and data connections with embedded
 passwords or local paths are `critical`; hidden
 sheets/slides/rows/columns, unaccepted revisions, comments, speaker notes,
 custom XML, other external links, other data connections, and defined names
 pointing at hidden sheets are `high`; hidden text, hidden defined names, and
-author/company metadata are `warn`.
+custom document properties, and author/company metadata are `warn`.
 
 ## Interpreting the report
 
@@ -76,7 +77,7 @@ JSON shape (real, from the bundled example):
 
 ```json
 {
-  "tool": "sendvet", "version": "0.1.1",
+  "tool": "sendvet", "version": "0.1.3",
   "file": "examples/leaky-deck.pptx", "kind": "pptx", "parts": 6, "verdict": "do-not-send",
   "findings": [
     {"severity": "high", "code": "SPEAKER_NOTES", "count": 1, "location": "ppt/notesSlides/", "message": "speaker notes present; your talk track travels with the deck", "message_zh": "含演讲者备注，你的讲稿会随演示文件发出", "fix": "send a notes-free copy if notes are private", "fix_zh": "备注私密时发送无备注副本"}

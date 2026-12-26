@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.3] - 2026-12-27
+
+### Added
+
+- Custom document properties check (`docProps/custom.xml`, `warn`): the
+  free-form name/value pairs set by templates, SharePoint, or DLP tooling
+  were previously not inspected at all. Only the count is reported — names
+  can leak as much as values, so neither is echoed. An empty `custom.xml`
+  shell is not a finding.
+- Metadata check now also covers subject, category, and description
+  (`docProps/core.xml`) and hyperlink base (`docProps/app.xml`, often a
+  local or intranet path), still as labels only. Self-closing elements and
+  longer tags that merely share a prefix (`<CompanyName>`) no longer count
+  as values.
+- 2 new unit tests (17 total), including canary tests proving custom
+  property names/values and metadata values never reach the report.
+
 ## [0.1.2] - 2026-12-27
 
 ### Fixed

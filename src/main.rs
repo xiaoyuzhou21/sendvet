@@ -212,13 +212,35 @@ fn xml_unescape(s: &str) -> String {
 }
 
 fn element_nonempty(xml: &str, tag: &str) -> bool {
-    // <tag ...>value</tag> with non-whitespace value; value itself is never returned.
-    if let Some(i) = xml.find(&format!("<{tag}")) {
-        if let Some(gt) = xml[i..].find('>') {
-            let after = &xml[i + gt + 1..];
-            if let Some(end) = after.find(&format!("</{tag}>")) {
-                return !after[..end].trim().is_empty();
+    // <tag ...>value</tag> with non-whitespace value; value itself is never
+    // returned. Self-closing <tag/> is empty, and a longer tag that merely
+    // starts with this name (<CompanyName> for "Company") is not a match.
+    let open = format!("<{tag}");
+    let mut rest = xml;
+    while let Some(i) = rest.find(&open) {
+        let after_name = &rest[i + open.len()..];
+        match after_name.chars().next() {
+            Some('>') | Some(' ') | Some('\t') | Some('\n') | Some('\r') | Some('/') => {}
+            _ => {
+                rest = after_name;
+                continue;
             }
+        }
+        let Some(gt) = after_name.find('>') else {
+            return false;
+        };
+        if after_name[..gt].ends_with('/') {
+            rest = &after_name[gt + 1..];
+            continue;
+        }
+        let after = &after_name[gt + 1..];
+        if let Some(end) = after.find(&format!("</{tag}>")) {
+            if !after[..end].trim().is_empty() {
+                return true;
+            }
+            rest = &after[end..];
+        } else {
+            return false;
         }
     }
     false
@@ -653,6 +675,9 @@ fn analyze(names: &[String], parts: &BTreeMap<String, String>) -> Result<Report,
             ("dc:creator", "author"),
             ("cp:lastModifiedBy", "last-modified-by"),
             ("dc:title", "title"),
+            ("dc:subject", "subject"),
+            ("cp:category", "category"),
+            ("dc:description", "description"),
             ("cp:keywords", "keywords"),
         ] {
             if element_nonempty(core, tag) {
@@ -665,6 +690,8 @@ fn analyze(names: &[String], parts: &BTreeMap<String, String>) -> Result<Report,
             ("Company", "company"),
             ("Manager", "manager"),
             ("Template", "template"),
+            // A hyperlink base is often a local or intranet path.
+            ("HyperlinkBase", "hyperlink-base"),
         ] {
             if element_nonempty(app, tag) {
                 meta.push(label);
@@ -685,6 +712,27 @@ fn analyze(names: &[String], parts: &BTreeMap<String, String>) -> Result<Report,
             "clear document properties if they should not travel",
             "如不应随文件发出，清除文档属性",
         ));
+    }
+    // Custom document properties (docProps/custom.xml): free-form name/value
+    // pairs set by templates, SharePoint, or DLP tooling. They are invisible
+    // in the document body, and both the names and the values can carry
+    // internal labels — so only the count is reported, never either.
+    if let Some(custom) = parts.get("docProps/custom.xml") {
+        // "<property " / "<property>" only; the <Properties> container is
+        // capitalised and never matches.
+        let props = count_sub(custom, "<property ") + count_sub(custom, "<property>");
+        if props > 0 {
+            f.push(finding(
+                Sev::Warn,
+                "CUSTOM_PROPERTIES",
+                props,
+                "docProps/custom.xml",
+                "custom document propert(ies) present; names and values are not shown, but both travel with the file".into(),
+                "含自定义文档属性；名称与值均不回显，但都会随文件发出".into(),
+                "review custom properties (File > Info > Properties) and remove any that should not travel",
+                "检查自定义属性（文件 > 信息 > 属性），删除不应随文件发出的项",
+            ));
+        }
     }
     if has(&|n| n.starts_with("docProps/thumbnail")) > 0 {
         f.push(finding(
@@ -824,7 +872,8 @@ Checks (read-only, sensitive values are never echoed):
   veryHidden/hidden sheets, hidden rows/columns, defined names pointing at
   hidden sheets, external data connections (embedded passwords, local paths),
   tracked changes (body, headers/footers, footnotes), comments, hidden slides, speaker notes, PivotTable cache,
-  external links (local paths), macros, embedded objects, custom XML, metadata.
+  external links (local paths), macros, embedded objects, custom XML, custom
+  document properties, metadata.
 
 Exit codes: 0 = nothing at/above --fail-on (default high), 1 = findings block sending,
 2 = usage error or unsupported file. PDF and legacy .doc/.xls/.ppt are not checked.
@@ -1166,6 +1215,47 @@ mod tests {
             .findings
             .iter()
             .any(|x| x.code == "HIDDEN_DEFINED_NAME" && x.sev == Sev::Warn));
+    }
+
+    #[test]
+    fn custom_properties_counted_never_echoed() {
+        // Names can leak as much as values (an internal codename as a
+        // property name), so neither may reach the report.
+        let (n, p) = parts(&[
+            ("word/document.xml", "<w:document/>"),
+            ("docProps/custom.xml", "<Properties><property fmtid=\"{D5CDD505-2E9C-101B-9397-08002B2CF9AE}\" pid=\"2\" name=\"ProjectCodename\"><vt:lpwstr>falcon</vt:lpwstr></property><property fmtid=\"{D5CDD505-2E9C-101B-9397-08002B2CF9AE}\" pid=\"3\" name=\"Client\"><vt:lpwstr>acme</vt:lpwstr></property></Properties>"),
+        ]);
+        let r = analyze(&n, &p).unwrap();
+        let x = r
+            .findings
+            .iter()
+            .find(|x| x.code == "CUSTOM_PROPERTIES")
+            .unwrap();
+        assert_eq!(x.count, 2);
+        assert_eq!(x.sev, Sev::Warn);
+        for canary in ["ProjectCodename", "falcon", "Client", "acme"] {
+            assert!(!x.en.contains(canary) && !x.zh.contains(canary));
+        }
+    }
+
+    #[test]
+    fn empty_custom_properties_and_metadata_fields() {
+        // An empty custom.xml shell is not a finding; subject/category/
+        // description and a hyperlink base are metadata labels only, and a
+        // self-closing or prefix-sharing element is not a value.
+        let (n, p) = parts(&[
+            ("xl/workbook.xml", "<workbook/>"),
+            ("docProps/custom.xml", "<Properties/>"),
+            ("docProps/core.xml", "<cp:coreProperties><dc:creator/><dc:subject>internal subject</dc:subject><cp:category>  </cp:category></cp:coreProperties>"),
+            ("docProps/app.xml", "<Properties><CompanyName>not-a-company</CompanyName><HyperlinkBase>file:///C:/Users/someone/</HyperlinkBase></Properties>"),
+        ]);
+        let r = analyze(&n, &p).unwrap();
+        assert!(!r.findings.iter().any(|x| x.code == "CUSTOM_PROPERTIES"));
+        let x = r.findings.iter().find(|x| x.code == "METADATA").unwrap();
+        assert_eq!(x.count, 2);
+        assert!(x.en.contains("subject") && x.en.contains("hyperlink-base"));
+        assert!(!x.en.contains("author") && !x.en.contains("company"));
+        assert!(!x.en.contains("internal subject") && !x.en.contains("someone"));
     }
 
     #[test]
