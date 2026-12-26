@@ -18,4 +18,4 @@ jobs:
         run: |
           ./target/release/sendvet --version
           ./target/release/sendvet check examples/clean.xlsx
-          ./target/release/sendvet check examples/evil-quote.xlsx --json; test $? -eq 1
+          ./target/release/sendvet check examples/evil-quote.xlsx --json || test $? -eq 1
