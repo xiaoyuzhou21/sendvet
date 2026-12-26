@@ -51,6 +51,7 @@ struct Finding {
     fix_zh: &'static str,
 }
 
+#[allow(clippy::too_many_arguments)]
 fn finding(
     sev: Sev,
     code: &'static str,
@@ -115,7 +116,7 @@ fn parse_central(data: &[u8]) -> Result<Vec<Entry>, String> {
     if total > MAX_ENTRIES {
         return Err(format!("too many parts ({total}), refusing"));
     }
-    if cd_off.checked_add(cd_size).map_or(true, |e| e > data.len()) {
+    if cd_off.checked_add(cd_size).is_none_or(|e| e > data.len()) {
         return Err("corrupt zip (central directory out of bounds)".into());
     }
     let mut entries = Vec::new();
