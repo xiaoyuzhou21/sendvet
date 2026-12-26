@@ -1,3 +1,5 @@
+[简体中文](README.zh-CN.md) | English
+
 # sendvet
 
 **Before you send that Office file, check what is still hiding inside it.**
@@ -71,7 +73,7 @@ share. `sendvet` surfaces them so the decision is yours, made on purpose.
 ## Usage
 
 ```console
-sendvet check <file.docx|file.xlsx|file.pptx> [--json] [--fail-on warn|high|critical]
+sendvet check <file.docx|file.xlsx|file.pptx> [--json] [--fail-on warn|high|critical] [--lang en|zh]
 ```
 
 - `--json` — emit a machine-readable report instead of human-readable text.
@@ -79,6 +81,8 @@ sendvet check <file.docx|file.xlsx|file.pptx> [--json] [--fail-on warn|high|crit
   `1`. The default is `high`, so warnings are reported but do not fail the
   check. Use `--fail-on warn` for a strict pre-send gate, or
   `--fail-on critical` to only block on the most serious findings.
+- `--lang en|zh` — language of the human-readable report (default: `en`).
+  JSON reports always carry both `message`/`fix` and `message_zh`/`fix_zh`.
 
 ### Example (real output, bundled example)
 
@@ -111,7 +115,8 @@ $ sendvet check examples/leaky-deck.pptx --json
   "file": "examples/leaky-deck.pptx", "kind": "pptx", "parts": 6, "verdict": "do-not-send",
   "findings": [
     {"severity": "high", "code": "HIDDEN_SLIDE", "count": 1, "location": "ppt/slides/", "message": "hidden slide(s) present", "message_zh": "含隐藏幻灯片", "fix": "delete hidden slides you do not intend to share", "fix_zh": "删除不打算分享的隐藏幻灯片"},
-    {"severity": "high", "code": "SPEAKER_NOTES", "count": 1, "location": "ppt/notesSlides/", "message": "speaker notes present; your talk track travels with the deck", "message_zh": "含演讲者备注，你的讲稿会随演示文件发出", "fix": "send a notes-free copy if notes are private", "fix_zh": "备注私密时发送无备注副本"}
+    {"severity": "high", "code": "SPEAKER_NOTES", "count": 1, "location": "ppt/notesSlides/", "message": "speaker notes present; your talk track travels with the deck", "message_zh": "含演讲者备注，你的讲稿会随演示文件发出", "fix": "send a notes-free copy if notes are private", "fix_zh": "备注私密时发送无备注副本"},
+    {"severity": "warn", "code": "METADATA", "count": 1, "location": "docProps/", "message": "document metadata present (company); values not shown", "message_zh": "含文档元数据（company），不回显具体值", "fix": "clear document properties if they should not travel", "fix_zh": "如不应随文件发出，清除文档属性"}
   ]
 }
 ```

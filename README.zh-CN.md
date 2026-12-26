@@ -1,3 +1,5 @@
+简体中文 | [English](README.md)
+
 # sendvet
 
 **发送 Office 文件之前，先查清里面还藏着什么。**
@@ -69,13 +71,15 @@ $ sendvet check deck.pptx --fail-on warn
 ## 用法
 
 ```console
-sendvet check <file.docx|file.xlsx|file.pptx> [--json] [--fail-on warn|high|critical]
+sendvet check <file.docx|file.xlsx|file.pptx> [--json] [--fail-on warn|high|critical] [--lang en|zh]
 ```
 
 - `--json` —— 输出机器可读的报告，而不是给人看的文本。
 - `--fail-on warn|high|critical` —— 使退出码为 `1` 的最低级别。默认
   `high`，即 warn 会被报告但不拦截。严格的发送前闸门可用
   `--fail-on warn`；只拦截最严重问题可用 `--fail-on critical`。
+- `--lang en|zh` —— 人读报告的语言（默认 `en`；中文报告加 `--lang zh`）。
+  JSON 报告始终同时带 `message`/`fix` 与 `message_zh`/`fix_zh`。
 
 ### 示例（真实输出，自带样例）
 
@@ -98,6 +102,18 @@ sendvet 检查 examples/evil-quote.xlsx（xlsx，7 个部件）
 
 ```console
 $ sendvet check examples/leaky-deck.pptx --json
+```
+
+```json
+{
+  "tool": "sendvet", "version": "0.1.0",
+  "file": "examples/leaky-deck.pptx", "kind": "pptx", "parts": 6, "verdict": "do-not-send",
+  "findings": [
+    {"severity": "high", "code": "HIDDEN_SLIDE", "count": 1, "location": "ppt/slides/", "message": "hidden slide(s) present", "message_zh": "含隐藏幻灯片", "fix": "delete hidden slides you do not intend to share", "fix_zh": "删除不打算分享的隐藏幻灯片"},
+    {"severity": "high", "code": "SPEAKER_NOTES", "count": 1, "location": "ppt/notesSlides/", "message": "speaker notes present; your talk track travels with the deck", "message_zh": "含演讲者备注，你的讲稿会随演示文件发出", "fix": "send a notes-free copy if notes are private", "fix_zh": "备注私密时发送无备注副本"},
+    {"severity": "warn", "code": "METADATA", "count": 1, "location": "docProps/", "message": "document metadata present (company); values not shown", "message_zh": "含文档元数据（company），不回显具体值", "fix": "clear document properties if they should not travel", "fix_zh": "如不应随文件发出，清除文档属性"}
+  ]
+}
 ```
 
 字段：`tool`、`version`、`file`、`kind`、`parts`、`verdict`（`clean` / `review` / `do-not-send`），`findings[]` 每项含 `severity`、`code`、`count`、`location`、`message`、`message_zh`、`fix`、`fix_zh`。
