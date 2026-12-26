@@ -1,6 +1,6 @@
 [package]
 name = "sendvet"
-version = "0.1.3"
+version = "0.1.4"
 edition = "2021"
 description = "Before you send that Office file: check what is still hiding inside. Read-only leak check for docx/xlsx/pptx with JSON + exit codes for AI agents."
 license = "MIT"

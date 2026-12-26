@@ -571,18 +571,43 @@ fn analyze(names: &[String], parts: &BTreeMap<String, String>) -> Result<Report,
             "删除不打算分享的隐藏行列"));
     }
 
-    // Comments / revisions / hidden text
-    let comments = has(&|n| n.contains("comments") && n.ends_with(".xml"));
+    // Comments / revisions / hidden text.
+    // Match case-insensitively: modern Excel threaded comments live in
+    // xl/threadedComments/threadedComment1.xml, which a lowercase
+    // "comments" test silently missed. The comment-author parts
+    // (word/people.xml, xl/persons/person.xml, ppt/commentAuthors.xml)
+    // carry reviewer names and account ids even after the comments
+    // themselves are deleted, so they are reported separately — count
+    // only, never the names.
+    let comments = has(&|n| n.to_ascii_lowercase().contains("comments") && n.ends_with(".xml"));
     if comments > 0 {
         f.push(finding(
             Sev::High,
             "COMMENTS",
             comments,
             "comments",
-            "comment part(s) present; review comments travel with the file".into(),
-            "含批注部件，审阅批注会随文件发出".into(),
+            "comment part(s) present (incl. threaded comments); review comments travel with the file".into(),
+            "含批注部件（含现代 threaded comments 线程批注），审阅批注会随文件发出".into(),
             "resolve and delete comments before sending",
             "发送前处理并删除批注",
+        ));
+    }
+    let comment_authors = has(&|n| {
+        matches!(
+            n,
+            "word/people.xml" | "xl/persons/person.xml" | "ppt/commentAuthors.xml"
+        )
+    });
+    if comment_authors > 0 {
+        f.push(finding(
+            Sev::Warn,
+            "COMMENT_AUTHORS",
+            comment_authors,
+            "people/persons/commentAuthors",
+            "comment-author identity part(s) present; reviewer names/account ids travel even if comments were deleted (values not shown)".into(),
+            "含批注作者身份部件；即使批注已删，审阅者姓名/账号标识仍会随文件发出（不回显具体值）".into(),
+            "remove comments and reviewer identities (Document Inspector) before sending",
+            "发送前删除批注与审阅者身份信息（如用文档检查器）",
         ));
     }
     // Revisions and hidden text live not only in the body: headers, footers,
@@ -871,7 +896,8 @@ USAGE:
 Checks (read-only, sensitive values are never echoed):
   veryHidden/hidden sheets, hidden rows/columns, defined names pointing at
   hidden sheets, external data connections (embedded passwords, local paths),
-  tracked changes (body, headers/footers, footnotes), comments, hidden slides, speaker notes, PivotTable cache,
+  tracked changes (body, headers/footers, footnotes), comments (incl. threaded),
+  comment-author identities, hidden slides, speaker notes, PivotTable cache,
   external links (local paths), macros, embedded objects, custom XML, custom
   document properties, metadata.
 
@@ -1256,6 +1282,62 @@ mod tests {
         assert!(x.en.contains("subject") && x.en.contains("hyperlink-base"));
         assert!(!x.en.contains("author") && !x.en.contains("company"));
         assert!(!x.en.contains("internal subject") && !x.en.contains("someone"));
+    }
+
+    #[test]
+    fn threaded_comments_found() {
+        // Modern Excel threaded comments use a capital-C part name
+        // (xl/threadedComments/...) that a lowercase match missed.
+        let (n, p) = parts(&[
+            ("xl/workbook.xml", "<workbook/>"),
+            (
+                "xl/threadedComments/threadedComment1.xml",
+                "<ThreadedComments><threadedComment><text>internal margin note</text></threadedComment></ThreadedComments>",
+            ),
+        ]);
+        let r = analyze(&n, &p).unwrap();
+        let x = r.findings.iter().find(|x| x.code == "COMMENTS").unwrap();
+        assert_eq!(x.count, 1);
+        assert_eq!(x.sev, Sev::High);
+        assert!(!x.en.contains("internal margin note"));
+    }
+
+    #[test]
+    fn comment_authors_counted_never_echoed() {
+        // Author-identity parts survive comment deletion; names and
+        // account ids in them must never reach the report.
+        for (main, author_part, author_xml) in [
+            (
+                "word/document.xml",
+                "word/people.xml",
+                "<w15:people><w15:person w15:author=\"Real Reviewer\"><w15:presenceInfo w15:userId=\"reviewer@example.com\"/></w15:person></w15:people>",
+            ),
+            (
+                "xl/workbook.xml",
+                "xl/persons/person.xml",
+                "<personList><person displayName=\"Real Reviewer\" userId=\"reviewer@example.com\"/></personList>",
+            ),
+            (
+                "ppt/presentation.xml",
+                "ppt/commentAuthors.xml",
+                "<p:cmAuthorLst><p:cmAuthor name=\"Real Reviewer\"/></p:cmAuthorLst>",
+            ),
+        ] {
+            let (n, p) = parts(&[(main, "<root/>"), (author_part, author_xml)]);
+            let r = analyze(&n, &p).unwrap();
+            let x = r
+                .findings
+                .iter()
+                .find(|x| x.code == "COMMENT_AUTHORS")
+                .unwrap();
+            assert_eq!(x.count, 1);
+            assert_eq!(x.sev, Sev::Warn);
+            for canary in ["Real Reviewer", "reviewer@example.com"] {
+                assert!(!x.en.contains(canary) && !x.zh.contains(canary));
+            }
+            // No comment content parts here, so no COMMENTS finding.
+            assert!(!r.findings.iter().any(|x| x.code == "COMMENTS"));
+        }
     }
 
     #[test]

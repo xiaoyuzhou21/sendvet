@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.4] - 2026-12-27
+
+### Fixed
+
+- Modern Excel threaded comments (`xl/threadedComments/threadedComment*.xml`)
+  were silently missed: the comments check matched the lowercase string
+  `comments`, and the threaded-comment part name is capitalised. Matching is
+  now case-insensitive.
+
+### Added
+
+- Comment-author identity check (`word/people.xml`, `xl/persons/person.xml`,
+  `ppt/commentAuthors.xml`, `warn`): reviewer names and account ids travel
+  in these parts even after the comments themselves are deleted. Only the
+  count is reported — names and ids are never echoed.
+- 2 new unit tests (19 total), including canary tests proving comment text,
+  reviewer names, and account ids never reach the report.
+
 ## [0.1.3] - 2026-12-27
 
 ### Added

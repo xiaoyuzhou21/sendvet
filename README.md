@@ -12,8 +12,9 @@
 
 `sendvet` is a small, read-only Rust CLI that inspects `.docx`, `.xlsx`, and
 `.pptx` files for content you might not mean to share: hidden or `veryHidden`
-sheets, hidden rows and columns, unaccepted revisions, comments, hidden
-slides, speaker notes, pivot caches, external links that point at local paths,
+sheets, hidden rows and columns, unaccepted revisions, comments (incl.
+threaded), comment-author identities, hidden slides, speaker notes, pivot
+caches, external links that point at local paths,
 macros, embedded objects, custom XML, custom document properties,
 author/company metadata, and hidden text.
 
@@ -61,7 +62,8 @@ antivirus, and it does not inspect PDFs.
 | Hidden worksheets | xlsx | high |
 | Hidden rows / hidden columns | xlsx | high |
 | Unaccepted revisions (insertions/deletions/moves, incl. headers/footers/footnotes) | docx | high |
-| Comments | docx, xlsx, pptx | high |
+| Comments (incl. modern threaded comments) | docx, xlsx, pptx | high |
+| Comment-author identities (`people`/`persons`/`commentAuthors`) | docx, xlsx, pptx | warn |
 | Hidden slides | pptx | high |
 | Speaker notes | pptx | high |
 | Pivot caches (cached source data) | xlsx | critical |
@@ -102,7 +104,7 @@ sendvet check examples/evil-quote.xlsx (xlsx, 7 parts)
 ✗ [critical] EXTERNAL_LOCAL_PATH ×1 — external link(s) point at a local file path; your folder/user name can leak
 ✗ [critical] PIVOT_CACHE ×1 — PivotTable cache records present; source rows may still be inside even if the source sheet was deleted
 ✗ [critical] VERY_HIDDEN_SHEET ×1 — veryHidden worksheet(s); invisible in the UI but fully readable by recipients
-✗ [high] COMMENTS ×1 — comment part(s) present; review comments travel with the file
+✗ [high] COMMENTS ×1 — comment part(s) present (incl. threaded comments); review comments travel with the file
 ✗ [high] HIDDEN_ROWS_COLS ×2 — 1 hidden row(s) and 1 hidden column(s); values still travel
 ✗ [high] HIDDEN_SHEET ×1 — hidden worksheet(s) present
 ! [warn] METADATA ×1 — document metadata present (author); values not shown
@@ -121,7 +123,7 @@ $ sendvet check examples/leaky-deck.pptx --json
 
 ```json
 {
-  "tool": "sendvet", "version": "0.1.3",
+  "tool": "sendvet", "version": "0.1.4",
   "file": "examples/leaky-deck.pptx", "kind": "pptx", "parts": 6, "verdict": "do-not-send",
   "findings": [
     {"severity": "high", "code": "HIDDEN_SLIDE", "count": 1, "location": "ppt/slides/", "message": "hidden slide(s) present", "message_zh": "含隐藏幻灯片", "fix": "delete hidden slides you do not intend to share", "fix_zh": "删除不打算分享的隐藏幻灯片"},
@@ -168,22 +170,22 @@ your responsibility, and no checker can know what you meant to share.
 
 ## Install
 
-Prebuilt binaries for v0.1.3 are on
-[GitHub Releases](https://github.com/xiaoyuzhou21/sendvet/releases/tag/v0.1.3):
+Prebuilt binaries for v0.1.4 are on
+[GitHub Releases](https://github.com/xiaoyuzhou21/sendvet/releases/tag/v0.1.4):
 
 | Platform | Download |
 | --- | --- |
-| Linux x86_64 | [sendvet-v0.1.3-linux-x86_64.tar.gz](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.3/sendvet-v0.1.3-linux-x86_64.tar.gz) |
-| Linux arm64 | [sendvet-v0.1.3-linux-arm64.tar.gz](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.3/sendvet-v0.1.3-linux-arm64.tar.gz) |
-| macOS arm64 (Apple Silicon) | [sendvet-v0.1.3-macos-arm64.tar.gz](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.3/sendvet-v0.1.3-macos-arm64.tar.gz) |
-| macOS x86_64 (Intel) | [sendvet-v0.1.3-macos-x86_64.tar.gz](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.3/sendvet-v0.1.3-macos-x86_64.tar.gz) |
-| Windows x86_64 | [sendvet-v0.1.3-windows-x86_64.zip](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.3/sendvet-v0.1.3-windows-x86_64.zip) (contains `sendvet.exe`) |
-| Offline demo page | [sendvet-demo.html](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.3/sendvet-demo.html) |
-| Checksums | [SHA256SUMS.txt](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.3/SHA256SUMS.txt) (covers all assets above) |
+| Linux x86_64 | [sendvet-v0.1.4-linux-x86_64.tar.gz](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.4/sendvet-v0.1.4-linux-x86_64.tar.gz) |
+| Linux arm64 | [sendvet-v0.1.4-linux-arm64.tar.gz](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.4/sendvet-v0.1.4-linux-arm64.tar.gz) |
+| macOS arm64 (Apple Silicon) | [sendvet-v0.1.4-macos-arm64.tar.gz](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.4/sendvet-v0.1.4-macos-arm64.tar.gz) |
+| macOS x86_64 (Intel) | [sendvet-v0.1.4-macos-x86_64.tar.gz](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.4/sendvet-v0.1.4-macos-x86_64.tar.gz) |
+| Windows x86_64 | [sendvet-v0.1.4-windows-x86_64.zip](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.4/sendvet-v0.1.4-windows-x86_64.zip) (contains `sendvet.exe`) |
+| Offline demo page | [sendvet-demo.html](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.4/sendvet-demo.html) |
+| Checksums | [SHA256SUMS.txt](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.4/SHA256SUMS.txt) (covers all assets above) |
 
 Each archive contains the `sendvet` binary (`sendvet.exe` on Windows) and the
-MIT `LICENSE`. On Linux/macOS: `tar -xzf sendvet-v0.1.3-<platform>.tar.gz`,
-then run `./sendvet-v0.1.3-<platform>/sendvet check <file>`. On Windows, unzip
+MIT `LICENSE`. On Linux/macOS: `tar -xzf sendvet-v0.1.4-<platform>.tar.gz`,
+then run `./sendvet-v0.1.4-<platform>/sendvet check <file>`. On Windows, unzip
 and run `sendvet.exe check <file>`. Verify downloads with
 `sha256sum -c SHA256SUMS.txt` (macOS: `shasum -a 256 -c SHA256SUMS.txt`).
 Binaries are not code-signed: macOS may quarantine the download (clear it
@@ -202,7 +204,7 @@ $ ./target/release/sendvet check <file>
 crates.io: not yet published.
 
 - Binary size: roughly 350 KiB (stripped release build; 357,000 bytes measured for Linux x86_64 on 2026-12-26)
-- Tests: 17 unit tests, all passing (2026-12-27); each release platform also runs them plus a smoke check on a native runner
+- Tests: 19 unit tests, all passing (2026-12-27); each release platform also runs them plus a smoke check on a native runner
 - Performance: checks the bundled examples in well under a second locally
 
 ## Related tools

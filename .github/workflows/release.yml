@@ -183,7 +183,7 @@ jobs:
           )
 
           cat > release-notes.md <<'EOF'
-          Read-only pre-send leak check for docx/xlsx/pptx: veryHidden/hidden sheets, hidden rows/columns, tracked changes, comments, hidden slides, speaker notes, PivotTable cache, external data connections (embedded passwords, local paths), defined names pointing at hidden sheets, external links to local paths, macros, embedded objects, custom XML, custom document properties, metadata. Sensitive values are never echoed. JSON + exit codes for AI agents.
+          Read-only pre-send leak check for docx/xlsx/pptx: veryHidden/hidden sheets, hidden rows/columns, tracked changes, comments (incl. threaded), comment-author identities, hidden slides, speaker notes, PivotTable cache, external data connections (embedded passwords, local paths), defined names pointing at hidden sheets, external links to local paths, macros, embedded objects, custom XML, custom document properties, metadata. Sensitive values are never echoed. JSON + exit codes for AI agents.
 
           ## Downloads
 
