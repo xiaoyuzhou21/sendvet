@@ -1,0 +1,919 @@
+//! sendvet — before you send that Office file, check what is still hiding inside.
+//! Read-only. Never modifies the file, never echoes sensitive values.
+#![forbid(unsafe_code)]
+
+use std::collections::BTreeMap;
+use std::io::Read;
+use std::process::ExitCode;
+
+const VERSION: &str = env!("CARGO_PKG_VERSION");
+const MAX_FILE: u64 = 200 * 1024 * 1024;
+const MAX_ENTRIES: usize = 10_000;
+const MAX_PART_READ: u64 = 32 * 1024 * 1024;
+const MAX_TOTAL_READ: u64 = 256 * 1024 * 1024;
+
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+enum Sev {
+    Info,
+    Warn,
+    High,
+    Critical,
+}
+impl Sev {
+    fn as_str(&self) -> &'static str {
+        match self {
+            Sev::Info => "info",
+            Sev::Warn => "warn",
+            Sev::High => "high",
+            Sev::Critical => "critical",
+        }
+    }
+    fn parse(s: &str) -> Option<Sev> {
+        match s {
+            "info" => Some(Sev::Info),
+            "warn" => Some(Sev::Warn),
+            "high" => Some(Sev::High),
+            "critical" => Some(Sev::Critical),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug)]
+struct Finding {
+    sev: Sev,
+    code: &'static str,
+    count: usize,
+    location: String,
+    en: String,
+    zh: String,
+    fix_en: &'static str,
+    fix_zh: &'static str,
+}
+
+fn finding(
+    sev: Sev,
+    code: &'static str,
+    count: usize,
+    location: &str,
+    en: String,
+    zh: String,
+    fix_en: &'static str,
+    fix_zh: &'static str,
+) -> Finding {
+    Finding {
+        sev,
+        code,
+        count,
+        location: location.to_string(),
+        en,
+        zh,
+        fix_en,
+        fix_zh,
+    }
+}
+
+// ---------- ZIP (read-only, central directory) ----------
+
+struct Entry {
+    name: String,
+    method: u16,
+    comp_size: u64,
+    uncomp_size: u64,
+    local_offset: u64,
+}
+
+fn u16le(b: &[u8], o: usize) -> Option<u16> {
+    Some(u16::from_le_bytes([*b.get(o)?, *b.get(o + 1)?]))
+}
+fn u32le(b: &[u8], o: usize) -> Option<u32> {
+    Some(u32::from_le_bytes([
+        *b.get(o)?,
+        *b.get(o + 1)?,
+        *b.get(o + 2)?,
+        *b.get(o + 3)?,
+    ]))
+}
+
+fn parse_central(data: &[u8]) -> Result<Vec<Entry>, String> {
+    if data.len() < 22 {
+        return Err("file too small to be an OOXML (zip) package".into());
+    }
+    let scan = data.len().min(65_557);
+    let start = data.len() - scan;
+    let mut eocd = None;
+    for i in (start..=data.len() - 22).rev() {
+        if &data[i..i + 4] == b"PK\x05\x06" {
+            eocd = Some(i);
+            break;
+        }
+    }
+    let eocd = eocd.ok_or("not a zip/OOXML package (no end-of-central-directory)")?;
+    let total = u16le(data, eocd + 10).ok_or("corrupt zip")? as usize;
+    let cd_size = u32le(data, eocd + 12).ok_or("corrupt zip")? as usize;
+    let cd_off = u32le(data, eocd + 16).ok_or("corrupt zip")? as usize;
+    if total > MAX_ENTRIES {
+        return Err(format!("too many parts ({total}), refusing"));
+    }
+    if cd_off.checked_add(cd_size).map_or(true, |e| e > data.len()) {
+        return Err("corrupt zip (central directory out of bounds)".into());
+    }
+    let mut entries = Vec::new();
+    let mut o = cd_off;
+    for _ in 0..total {
+        if data.get(o..o + 4) != Some(b"PK\x01\x02") {
+            return Err("corrupt zip (bad central directory entry)".into());
+        }
+        let method = u16le(data, o + 10).ok_or("corrupt zip")?;
+        let comp = u32le(data, o + 20).ok_or("corrupt zip")? as u64;
+        let uncomp = u32le(data, o + 24).ok_or("corrupt zip")? as u64;
+        let nlen = u16le(data, o + 28).ok_or("corrupt zip")? as usize;
+        let elen = u16le(data, o + 30).ok_or("corrupt zip")? as usize;
+        let clen = u16le(data, o + 32).ok_or("corrupt zip")? as usize;
+        let local = u32le(data, o + 42).ok_or("corrupt zip")? as u64;
+        let name_bytes = data
+            .get(o + 46..o + 46 + nlen)
+            .ok_or("corrupt zip (name out of bounds)")?;
+        let name = String::from_utf8_lossy(name_bytes).replace('\\', "/");
+        entries.push(Entry {
+            name,
+            method,
+            comp_size: comp,
+            uncomp_size: uncomp,
+            local_offset: local,
+        });
+        o += 46 + nlen + elen + clen;
+    }
+    Ok(entries)
+}
+
+fn read_part(data: &[u8], e: &Entry) -> Result<Vec<u8>, String> {
+    let o = e.local_offset as usize;
+    if data.get(o..o + 4) != Some(b"PK\x03\x04") {
+        return Err(format!("corrupt zip (bad local header for {})", e.name));
+    }
+    let nlen = u16le(data, o + 26).ok_or("corrupt zip")? as usize;
+    let elen = u16le(data, o + 28).ok_or("corrupt zip")? as usize;
+    let start = o + 30 + nlen + elen;
+    let end = start
+        .checked_add(e.comp_size as usize)
+        .filter(|&e2| e2 <= data.len())
+        .ok_or("corrupt zip (part out of bounds)")?;
+    let raw = &data[start..end];
+    let cap = MAX_PART_READ.min(e.uncomp_size.max(1));
+    match e.method {
+        0 => Ok(raw.iter().take(cap as usize).copied().collect()),
+        8 => {
+            let mut dec = flate2::read::DeflateDecoder::new(raw);
+            let mut out = Vec::new();
+            dec.by_ref()
+                .take(cap + 1)
+                .read_to_end(&mut out)
+                .map_err(|err| format!("cannot inflate {}: {err}", e.name))?;
+            Ok(out)
+        }
+        m => Err(format!("unsupported compression method {m} in {}", e.name)),
+    }
+}
+
+fn is_text_part(name: &str) -> bool {
+    name.ends_with(".xml") || name.ends_with(".rels") || name.ends_with(".vml")
+}
+
+// ---------- analysis ----------
+
+fn count_sub(hay: &str, needle: &str) -> usize {
+    hay.matches(needle).count()
+}
+
+fn attr_values<'a>(xml: &'a str, attr: &str) -> Vec<&'a str> {
+    let mut out = Vec::new();
+    let pat = format!("{attr}=\"");
+    let mut rest = xml;
+    while let Some(i) = rest.find(&pat) {
+        let after = &rest[i + pat.len()..];
+        if let Some(j) = after.find('"') {
+            out.push(&after[..j]);
+            rest = &after[j..];
+        } else {
+            break;
+        }
+    }
+    out
+}
+
+fn element_nonempty(xml: &str, tag: &str) -> bool {
+    // <tag ...>value</tag> with non-whitespace value; value itself is never returned.
+    if let Some(i) = xml.find(&format!("<{tag}")) {
+        if let Some(gt) = xml[i..].find('>') {
+            let after = &xml[i + gt + 1..];
+            if let Some(end) = after.find(&format!("</{tag}>")) {
+                return !after[..end].trim().is_empty();
+            }
+        }
+    }
+    false
+}
+
+struct Report {
+    kind: &'static str,
+    parts: usize,
+    findings: Vec<Finding>,
+}
+
+fn analyze(names: &[String], parts: &BTreeMap<String, String>) -> Result<Report, String> {
+    let kind = if parts.contains_key("xl/workbook.xml") {
+        "xlsx"
+    } else if parts.contains_key("word/document.xml") {
+        "docx"
+    } else if parts.contains_key("ppt/presentation.xml") {
+        "pptx"
+    } else {
+        return Err(
+            "unsupported: not a docx/xlsx/pptx OOXML package (PDF and legacy .doc/.xls/.ppt are not checked)"
+                .into(),
+        );
+    };
+    let mut f: Vec<Finding> = Vec::new();
+    let has = |pred: &dyn Fn(&str) -> bool| names.iter().filter(|n| pred(n)).count();
+
+    let macros = has(&|n| n.ends_with("vbaProject.bin"));
+    if macros > 0 {
+        f.push(finding(
+            Sev::Critical,
+            "MACRO",
+            macros,
+            "vbaProject.bin",
+            "macro project present; recipients may be prompted to enable macros".into(),
+            "文件含宏工程，接收方可能被提示启用宏".into(),
+            "send a macro-free copy (.xlsx/.docx/.pptx) unless macros are intended",
+            "除非确需宏，否则另存为无宏格式再发送",
+        ));
+    }
+    let embedded =
+        has(&|n| n.contains("/embeddings/") || n.ends_with(".bin") && n.contains("oleObject"));
+    if embedded > 0 {
+        f.push(finding(
+            Sev::Critical,
+            "EMBEDDED_OBJECT",
+            embedded,
+            "embeddings/",
+            "embedded OLE object(s) present; their full contents travel with the file".into(),
+            "含嵌入 OLE 对象，其完整内容会随文件一起发出".into(),
+            "remove embedded objects or replace them with static images/values",
+            "删除嵌入对象，或替换为静态图片/数值",
+        ));
+    }
+    let pivot_records = has(&|n| n.contains("pivotCacheRecords"));
+    if pivot_records > 0 {
+        f.push(finding(Sev::Critical, "PIVOT_CACHE", pivot_records, "xl/pivotCache/",
+            "PivotTable cache records present; source rows may still be inside even if the source sheet was deleted".into(),
+            "含数据透视表缓存记录；即使源表已删，原始行可能仍在文件里".into(),
+            "paste values into a fresh workbook, or clear the pivot cache before sending",
+            "将数值粘贴到新工作簿，或发送前清除透视缓存"));
+    }
+    let custom_xml = has(&|n| n.starts_with("customXml/"));
+    if custom_xml > 0 {
+        f.push(finding(
+            Sev::High,
+            "CUSTOM_XML",
+            custom_xml,
+            "customXml/",
+            "custom XML parts present; invisible data travels with the file".into(),
+            "含自定义 XML 部件，不可见数据会随文件发出".into(),
+            "inspect and remove custom XML parts you do not intend to share",
+            "检查并删除不打算分享的自定义 XML 部件",
+        ));
+    }
+    let alt_chunk = has(&|n| n.contains("afchunk"));
+    if alt_chunk > 0 {
+        f.push(finding(
+            Sev::High,
+            "ALT_CHUNK",
+            alt_chunk,
+            "word/",
+            "altChunk import part present; external content is embedded in the document".into(),
+            "含 altChunk 导入部件，外部内容被嵌入文档".into(),
+            "save as a plain document without altChunk parts",
+            "另存为不含 altChunk 部件的普通文档",
+        ));
+    }
+
+    // External relationships: classify, never echo the target.
+    let (mut ext_local, mut ext_other) = (0usize, 0usize);
+    for (name, xml) in parts {
+        if !name.ends_with(".rels") {
+            continue;
+        }
+        for chunk in xml.split("<Relationship").skip(1) {
+            if !chunk.contains("TargetMode=\"External\"") {
+                continue;
+            }
+            let target = attr_values(chunk, "Target").first().copied().unwrap_or("");
+            let t = target.to_ascii_lowercase();
+            let local = t.starts_with("file:")
+                || t.contains(":\\")
+                || t.starts_with("\\\\")
+                || t.contains("/users/")
+                || t.contains("/home/")
+                || t.starts_with('/');
+            if local {
+                ext_local += 1;
+            } else {
+                ext_other += 1;
+            }
+        }
+    }
+    if ext_local > 0 {
+        f.push(finding(
+            Sev::Critical,
+            "EXTERNAL_LOCAL_PATH",
+            ext_local,
+            "*.rels",
+            "external link(s) point at a local file path; your folder/user name can leak".into(),
+            "外部链接指向本地文件路径，可能泄漏你的目录/用户名".into(),
+            "break external links and paste values before sending",
+            "发送前断开外部链接并粘贴为数值",
+        ));
+    }
+    if ext_other > 0 {
+        f.push(finding(Sev::High, "EXTERNAL_LINK", ext_other, "*.rels",
+            "external link(s) present; recipients may see broken-link prompts or fetch remote content".into(),
+            "含外部链接，接收方可能看到断链提示或拉取远程内容".into(),
+            "break links you do not intend to share",
+            "断开不打算分享的链接"));
+    }
+    let ext_link_parts = has(&|n| n.starts_with("xl/externalLinks/"));
+    if ext_link_parts > 0 && ext_local == 0 && ext_other == 0 {
+        f.push(finding(
+            Sev::High,
+            "EXTERNAL_LINK",
+            ext_link_parts,
+            "xl/externalLinks/",
+            "external workbook link part(s) present".into(),
+            "含外部工作簿链接部件".into(),
+            "break external links before sending",
+            "发送前断开外部链接",
+        ));
+    }
+
+    // Excel sheets / rows / cols
+    if let Some(wb) = parts.get("xl/workbook.xml") {
+        let very = count_sub(wb, "state=\"veryHidden\"");
+        let hidden = count_sub(wb, "state=\"hidden\"");
+        if very > 0 {
+            f.push(finding(
+                Sev::Critical,
+                "VERY_HIDDEN_SHEET",
+                very,
+                "xl/workbook.xml",
+                "veryHidden worksheet(s); invisible in the UI but fully readable by recipients"
+                    .into(),
+                "含 veryHidden 工作表；界面里看不见，但接收方完全可读".into(),
+                "delete hidden sheets you do not intend to share; hiding is not redaction",
+                "删除不打算分享的隐藏表；隐藏不是脱敏",
+            ));
+        }
+        if hidden > 0 {
+            f.push(finding(
+                Sev::High,
+                "HIDDEN_SHEET",
+                hidden,
+                "xl/workbook.xml",
+                "hidden worksheet(s) present".into(),
+                "含隐藏工作表".into(),
+                "delete or unhide intentionally before sending",
+                "发送前删除，或确认有意保留",
+            ));
+        }
+    }
+    let (mut hidden_rows, mut hidden_cols) = (0usize, 0usize);
+    for (name, xml) in parts {
+        if name.starts_with("xl/worksheets/") {
+            for chunk in xml.split("<row").skip(1) {
+                let head = &chunk[..chunk.find('>').unwrap_or(chunk.len().min(200))];
+                if head.contains("hidden=\"1\"") || head.contains("hidden=\"true\"") {
+                    hidden_rows += 1;
+                }
+            }
+            for chunk in xml.split("<col").skip(1) {
+                let head = &chunk[..chunk.find('>').unwrap_or(chunk.len().min(200))];
+                if head.contains("hidden=\"1\"") || head.contains("hidden=\"true\"") {
+                    hidden_cols += 1;
+                }
+            }
+        }
+    }
+    if hidden_rows + hidden_cols > 0 {
+        f.push(finding(Sev::High, "HIDDEN_ROWS_COLS", hidden_rows + hidden_cols, "xl/worksheets/",
+            format!("{hidden_rows} hidden row(s) and {hidden_cols} hidden column(s); values still travel"),
+            format!("{hidden_rows} 行、{hidden_cols} 列被隐藏，数值仍会随文件发出"),
+            "delete hidden rows/columns you do not intend to share",
+            "删除不打算分享的隐藏行列"));
+    }
+
+    // Comments / revisions / hidden text
+    let comments = has(&|n| n.contains("comments") && n.ends_with(".xml"));
+    if comments > 0 {
+        f.push(finding(
+            Sev::High,
+            "COMMENTS",
+            comments,
+            "comments",
+            "comment part(s) present; review comments travel with the file".into(),
+            "含批注部件，审阅批注会随文件发出".into(),
+            "resolve and delete comments before sending",
+            "发送前处理并删除批注",
+        ));
+    }
+    if let Some(doc) = parts.get("word/document.xml") {
+        let rev = count_sub(doc, "<w:ins ") + count_sub(doc, "<w:del ");
+        if rev > 0 {
+            f.push(finding(
+                Sev::High,
+                "TRACKED_CHANGES",
+                rev,
+                "word/document.xml",
+                "unaccepted tracked change(s); deleted text may still be recoverable".into(),
+                "含未接受的修订记录，被删文字可能仍可恢复".into(),
+                "accept/reject all changes, then save a clean copy",
+                "接受/拒绝全部修订后另存干净副本",
+            ));
+        }
+        let vanish = count_sub(doc, "<w:vanish");
+        if vanish > 0 {
+            f.push(finding(
+                Sev::Warn,
+                "HIDDEN_TEXT",
+                vanish,
+                "word/document.xml",
+                "hidden-text run(s) present".into(),
+                "含隐藏文字".into(),
+                "remove hidden text or make it visible intentionally",
+                "删除隐藏文字，或确认有意保留",
+            ));
+        }
+    }
+
+    // PowerPoint
+    let notes = has(&|n| n.starts_with("ppt/notesSlides/") && n.ends_with(".xml"));
+    if notes > 0 {
+        f.push(finding(
+            Sev::High,
+            "SPEAKER_NOTES",
+            notes,
+            "ppt/notesSlides/",
+            "speaker notes present; your talk track travels with the deck".into(),
+            "含演讲者备注，你的讲稿会随演示文件发出".into(),
+            "send a notes-free copy if notes are private",
+            "备注私密时发送无备注副本",
+        ));
+    }
+    let mut hidden_slides = 0usize;
+    for (name, xml) in parts {
+        if name.starts_with("ppt/slides/slide") {
+            let head = &xml[..xml.len().min(600)];
+            if head.contains("show=\"0\"") {
+                hidden_slides += 1;
+            }
+        }
+    }
+    if let Some(pres) = parts.get("ppt/presentation.xml") {
+        hidden_slides += count_sub(pres, "show=\"0\"");
+    }
+    if hidden_slides > 0 {
+        f.push(finding(
+            Sev::High,
+            "HIDDEN_SLIDE",
+            hidden_slides,
+            "ppt/slides/",
+            "hidden slide(s) present".into(),
+            "含隐藏幻灯片".into(),
+            "delete hidden slides you do not intend to share",
+            "删除不打算分享的隐藏幻灯片",
+        ));
+    }
+
+    // Metadata (presence only, values never echoed)
+    let mut meta: Vec<&str> = Vec::new();
+    if let Some(core) = parts.get("docProps/core.xml") {
+        for (tag, label) in [
+            ("dc:creator", "author"),
+            ("cp:lastModifiedBy", "last-modified-by"),
+            ("dc:title", "title"),
+            ("cp:keywords", "keywords"),
+        ] {
+            if element_nonempty(core, tag) {
+                meta.push(label);
+            }
+        }
+    }
+    if let Some(app) = parts.get("docProps/app.xml") {
+        for (tag, label) in [
+            ("Company", "company"),
+            ("Manager", "manager"),
+            ("Template", "template"),
+        ] {
+            if element_nonempty(app, tag) {
+                meta.push(label);
+            }
+        }
+    }
+    if !meta.is_empty() {
+        f.push(finding(
+            Sev::Warn,
+            "METADATA",
+            meta.len(),
+            "docProps/",
+            format!(
+                "document metadata present ({}); values not shown",
+                meta.join(", ")
+            ),
+            format!("含文档元数据（{}），不回显具体值", meta.join(", ")),
+            "clear document properties if they should not travel",
+            "如不应随文件发出，清除文档属性",
+        ));
+    }
+    if has(&|n| n.starts_with("docProps/thumbnail")) > 0 {
+        f.push(finding(
+            Sev::Warn,
+            "THUMBNAIL",
+            1,
+            "docProps/thumbnail",
+            "preview thumbnail embedded; it may show an older first page".into(),
+            "含预览缩略图，可能显示旧版首页".into(),
+            "re-save the file to refresh or remove the thumbnail",
+            "重新保存以刷新或移除缩略图",
+        ));
+    }
+
+    f.sort_by(|a, b| b.sev.cmp(&a.sev).then(a.code.cmp(b.code)));
+    Ok(Report {
+        kind,
+        parts: names.len(),
+        findings: f,
+    })
+}
+
+// ---------- output ----------
+
+fn json_escape(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() + 2);
+    for c in s.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+fn verdict(r: &Report) -> &'static str {
+    if r.findings.iter().any(|x| x.sev >= Sev::High) {
+        "do-not-send"
+    } else if r.findings.iter().any(|x| x.sev == Sev::Warn) {
+        "review"
+    } else {
+        "clean"
+    }
+}
+
+fn print_json(file: &str, r: &Report) {
+    println!("{{");
+    println!("  \"tool\": \"sendvet\", \"version\": \"{VERSION}\",");
+    println!(
+        "  \"file\": \"{}\", \"kind\": \"{}\", \"parts\": {}, \"verdict\": \"{}\",",
+        json_escape(file),
+        r.kind,
+        r.parts,
+        verdict(r)
+    );
+    println!("  \"findings\": [");
+    for (i, x) in r.findings.iter().enumerate() {
+        let comma = if i + 1 < r.findings.len() { "," } else { "" };
+        println!(
+            "    {{\"severity\": \"{}\", \"code\": \"{}\", \"count\": {}, \"location\": \"{}\", \"message\": \"{}\", \"message_zh\": \"{}\", \"fix\": \"{}\", \"fix_zh\": \"{}\"}}{}",
+            x.sev.as_str(),
+            x.code,
+            x.count,
+            json_escape(&x.location),
+            json_escape(&x.en),
+            json_escape(&x.zh),
+            json_escape(x.fix_en),
+            json_escape(x.fix_zh),
+            comma
+        );
+    }
+    println!("  ]");
+    println!("}}");
+}
+
+fn print_human(file: &str, r: &Report, zh: bool) {
+    if zh {
+        println!("sendvet 检查 {file}（{}，{} 个部件）", r.kind, r.parts);
+    } else {
+        println!("sendvet check {file} ({}, {} parts)", r.kind, r.parts);
+    }
+    if r.findings.is_empty() {
+        println!(
+            "{}",
+            if zh {
+                "✓ 未发现隐藏内容。这不等于绝对安全——文件内容本身没有检查，发送前仍请确认来源与收件人。"
+            } else {
+                "✓ No hidden content found. That is not a guarantee of safety — file contents themselves were not inspected."
+            }
+        );
+        return;
+    }
+    for x in &r.findings {
+        let mark = match x.sev {
+            Sev::Critical => "✗",
+            Sev::High => "✗",
+            Sev::Warn => "!",
+            Sev::Info => "·",
+        };
+        if zh {
+            println!(
+                "{mark} [{}] {} ×{} — {}",
+                x.sev.as_str(),
+                x.code,
+                x.count,
+                x.zh
+            );
+            println!("    修法：{}", x.fix_zh);
+        } else {
+            println!(
+                "{mark} [{}] {} ×{} — {}",
+                x.sev.as_str(),
+                x.code,
+                x.count,
+                x.en
+            );
+            println!("    fix: {}", x.fix_en);
+        }
+    }
+    println!("{}: {}", if zh { "结论" } else { "verdict" }, verdict(r));
+}
+
+const HELP: &str = "\
+sendvet — before you send that Office file, check what is still hiding inside.
+
+USAGE:
+  sendvet check <file.docx|file.xlsx|file.pptx> [--json] [--fail-on warn|high|critical] [--lang en|zh]
+  sendvet --help
+  sendvet --version
+
+Checks (read-only, sensitive values are never echoed):
+  veryHidden/hidden sheets, hidden rows/columns, tracked changes, comments,
+  hidden slides, speaker notes, PivotTable cache, external links (local paths),
+  macros, embedded objects, custom XML, document metadata.
+
+Exit codes: 0 = nothing at/above --fail-on (default high), 1 = findings block sending,
+2 = usage error or unsupported file. PDF and legacy .doc/.xls/.ppt are not checked.
+Not an antivirus, not a cleaner: it reports, you decide.
+";
+
+fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.is_empty() || args[0] == "--help" || args[0] == "-h" || args[0] == "help" {
+        print!("{HELP}");
+        return ExitCode::from(0);
+    }
+    if args[0] == "--version" || args[0] == "-V" {
+        println!("sendvet {VERSION}");
+        return ExitCode::from(0);
+    }
+    if args[0] != "check" || args.len() < 2 {
+        eprint!("{HELP}");
+        return ExitCode::from(2);
+    }
+    let file = args[1].clone();
+    let mut json = false;
+    let mut fail_on = Sev::High;
+    let mut zh = std::env::var("LANG")
+        .map(|l| l.contains("zh"))
+        .unwrap_or(false);
+    let mut i = 2;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--json" => json = true,
+            "--fail-on" => {
+                i += 1;
+                match args.get(i).and_then(|s| Sev::parse(s)) {
+                    Some(s) => fail_on = s,
+                    None => {
+                        eprintln!("sendvet: --fail-on needs warn|high|critical");
+                        return ExitCode::from(2);
+                    }
+                }
+            }
+            "--lang" => {
+                i += 1;
+                match args.get(i).map(|s| s.as_str()) {
+                    Some("zh") => zh = true,
+                    Some("en") => zh = false,
+                    _ => {
+                        eprintln!("sendvet: --lang needs en|zh");
+                        return ExitCode::from(2);
+                    }
+                }
+            }
+            other => {
+                eprintln!("sendvet: unknown argument {other}");
+                return ExitCode::from(2);
+            }
+        }
+        i += 1;
+    }
+
+    let meta = match std::fs::metadata(&file) {
+        Ok(m) => m,
+        Err(e) => {
+            eprintln!("sendvet: cannot read {file}: {e}");
+            return ExitCode::from(2);
+        }
+    };
+    if meta.len() > MAX_FILE {
+        eprintln!("sendvet: file too large ({} bytes), refusing", meta.len());
+        return ExitCode::from(2);
+    }
+    let data = match std::fs::read(&file) {
+        Ok(d) => d,
+        Err(e) => {
+            eprintln!("sendvet: cannot read {file}: {e}");
+            return ExitCode::from(2);
+        }
+    };
+    let entries = match parse_central(&data) {
+        Ok(e) => e,
+        Err(e) => {
+            eprintln!("sendvet: {e}");
+            return ExitCode::from(2);
+        }
+    };
+    let names: Vec<String> = entries.iter().map(|e| e.name.clone()).collect();
+    let mut parts: BTreeMap<String, String> = BTreeMap::new();
+    let mut total_read: u64 = 0;
+    for e in &entries {
+        if !is_text_part(&e.name) || e.name.ends_with('/') {
+            continue;
+        }
+        total_read += e.uncomp_size.min(MAX_PART_READ);
+        if total_read > MAX_TOTAL_READ {
+            eprintln!("sendvet: package expands too large, refusing");
+            return ExitCode::from(2);
+        }
+        match read_part(&data, e) {
+            Ok(bytes) => {
+                parts.insert(e.name.clone(), String::from_utf8_lossy(&bytes).into_owned());
+            }
+            Err(err) => {
+                eprintln!("sendvet: {err}");
+                return ExitCode::from(2);
+            }
+        }
+    }
+    let report = match analyze(&names, &parts) {
+        Ok(r) => r,
+        Err(e) => {
+            eprintln!("sendvet: {e}");
+            return ExitCode::from(2);
+        }
+    };
+    if json {
+        print_json(&file, &report);
+    } else {
+        print_human(&file, &report, zh);
+    }
+    if report.findings.iter().any(|x| x.sev >= fail_on) {
+        ExitCode::from(1)
+    } else {
+        ExitCode::from(0)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parts(pairs: &[(&str, &str)]) -> (Vec<String>, BTreeMap<String, String>) {
+        let names = pairs.iter().map(|(n, _)| n.to_string()).collect();
+        let map = pairs
+            .iter()
+            .map(|(n, c)| (n.to_string(), c.to_string()))
+            .collect();
+        (names, map)
+    }
+
+    #[test]
+    fn clean_xlsx_passes() {
+        let (n, p) = parts(&[(
+            "xl/workbook.xml",
+            "<workbook><sheets><sheet name=\"S\"/></sheets></workbook>",
+        )]);
+        let r = analyze(&n, &p).unwrap();
+        assert_eq!(verdict(&r), "clean");
+    }
+
+    #[test]
+    fn very_hidden_sheet_is_critical() {
+        let (n, p) = parts(&[(
+            "xl/workbook.xml",
+            "<sheet name=\"cost\" state=\"veryHidden\"/>",
+        )]);
+        let r = analyze(&n, &p).unwrap();
+        assert!(r
+            .findings
+            .iter()
+            .any(|x| x.code == "VERY_HIDDEN_SHEET" && x.sev == Sev::Critical));
+    }
+
+    #[test]
+    fn revisions_and_comments_found() {
+        let (n, p) = parts(&[
+            (
+                "word/document.xml",
+                "<w:ins w:id=\"1\"/><w:del w:id=\"2\"/>",
+            ),
+            ("word/comments.xml", "<w:comments/>"),
+        ]);
+        let r = analyze(&n, &p).unwrap();
+        assert!(r
+            .findings
+            .iter()
+            .any(|x| x.code == "TRACKED_CHANGES" && x.count == 2));
+        assert!(r.findings.iter().any(|x| x.code == "COMMENTS"));
+    }
+
+    #[test]
+    fn external_local_path_not_echoed() {
+        let (n, p) = parts(&[
+            ("xl/workbook.xml", "<workbook/>"),
+            ("xl/_rels/workbook.xml.rels", "<Relationship Target=\"file:///C:/Users/secret/cost.xlsx\" TargetMode=\"External\"/>"),
+        ]);
+        let r = analyze(&n, &p).unwrap();
+        let x = r
+            .findings
+            .iter()
+            .find(|x| x.code == "EXTERNAL_LOCAL_PATH")
+            .unwrap();
+        assert!(!x.en.contains("secret") && !x.zh.contains("secret"));
+    }
+
+    #[test]
+    fn notes_and_hidden_slide() {
+        let (n, p) = parts(&[
+            ("ppt/presentation.xml", "<p:presentation/>"),
+            ("ppt/notesSlides/notesSlide1.xml", "<p:notes/>"),
+            (
+                "ppt/slides/slide2.xml",
+                "<p:sld show=\"0\" xmlns:p=\"x\"></p:sld>",
+            ),
+        ]);
+        let r = analyze(&n, &p).unwrap();
+        assert!(r.findings.iter().any(|x| x.code == "SPEAKER_NOTES"));
+        assert!(r.findings.iter().any(|x| x.code == "HIDDEN_SLIDE"));
+    }
+
+    #[test]
+    fn metadata_presence_only() {
+        let (n, p) = parts(&[
+            ("word/document.xml", "<w:document/>"),
+            (
+                "docProps/core.xml",
+                "<cp:coreProperties><dc:creator>Real Name</dc:creator></cp:coreProperties>",
+            ),
+        ]);
+        let r = analyze(&n, &p).unwrap();
+        let x = r.findings.iter().find(|x| x.code == "METADATA").unwrap();
+        assert!(!x.en.contains("Real Name"));
+    }
+
+    #[test]
+    fn unsupported_rejected() {
+        let (n, p) = parts(&[("hello.txt", "hi")]);
+        assert!(analyze(&n, &p).is_err());
+    }
+
+    #[test]
+    fn macro_and_pivot_critical() {
+        let (n, p) = parts(&[
+            ("xl/workbook.xml", "<workbook/>"),
+            ("xl/vbaProject.bin", ""),
+            (
+                "xl/pivotCache/pivotCacheRecords1.xml",
+                "<pivotCacheRecords/>",
+            ),
+        ]);
+        let r = analyze(&n, &p).unwrap();
+        assert_eq!(
+            r.findings.iter().filter(|x| x.sev == Sev::Critical).count(),
+            2
+        );
+    }
+}

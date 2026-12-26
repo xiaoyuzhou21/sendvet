@@ -1,0 +1,24 @@
+[package]
+name = "sendvet"
+version = "0.1.0"
+edition = "2021"
+description = "Before you send that Office file: check what is still hiding inside. Read-only leak check for docx/xlsx/pptx with JSON + exit codes for AI agents."
+license = "MIT"
+readme = "README.md"
+repository = "https://github.com/xiaoyuzhou21/sendvet"
+keywords = ["office", "privacy", "cli", "agent", "ooxml"]
+categories = ["command-line-utilities"]
+
+[[bin]]
+name = "sendvet"
+path = "src/main.rs"
+
+[dependencies]
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"

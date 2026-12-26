@@ -1,0 +1,192 @@
+# sendvet
+
+**Before you send that Office file, check what is still hiding inside it.**
+
+`sendvet` is a small, read-only Rust CLI that inspects `.docx`, `.xlsx`, and
+`.pptx` files for content you might not mean to share: hidden or `veryHidden`
+sheets, hidden rows and columns, unaccepted revisions, comments, hidden
+slides, speaker notes, pivot caches, external links that point at local paths,
+macros, embedded objects, custom XML, author/company metadata, and hidden
+text.
+
+It reports **what kind of thing was found, how many, and where** — by default
+it never echoes the sensitive values themselves (no comment text, no note
+text, no author names, no local paths). It never modifies your file.
+
+```console
+$ sendvet check quarterly-report.xlsx
+$ sendvet check proposal.docx --json
+$ sendvet check deck.pptx --fail-on warn
+```
+
+Exit codes are designed for scripts, CI, and AI agents:
+
+| Exit code | Meaning |
+| --- | --- |
+| `0` | No finding at or above the `--fail-on` threshold (default: `high`) |
+| `1` | At least one finding at or above the threshold — do not send yet |
+| `2` | Usage error or unsupported file |
+
+## Why not just use mat2 or Document Inspector?
+
+Both are good tools; they solve adjacent problems.
+
+| | mat2 | Microsoft Document Inspector | sendvet |
+| --- | --- | --- | --- |
+| Main job | **Clean** metadata from many file types | **Inspect and remove** hidden data inside Office apps | **Check** an Office file before sending |
+| Modifies the file | Yes — that is the point | Yes, when you remove items | Never — strictly read-only |
+| Interface | CLI | GUI, one document at a time | CLI with `--json` and exit codes |
+| Scope | Metadata across many formats | Office hidden data and personal info | Office hidden content, revisions, caches, links, macros, embeds, metadata |
+| Fits an automated pre-send gate | Possible, but it changes the file | No machine-readable output | Yes — JSON report + `0`/`1`/`2` exit codes |
+
+In short: use Document Inspector or mat2 when you want to **remove** things.
+Use `sendvet` when you want a fast, scriptable **yes/no answer** to "is there
+anything in here I didn't mean to send?" — and then decide yourself what to
+do about it. `sendvet` does not clean, repair, or rewrite files, it is not an
+antivirus, and it does not inspect PDFs.
+
+## What it checks
+
+| Check | Formats | Default severity |
+| --- | --- | --- |
+| `veryHidden` worksheets | xlsx | critical |
+| Hidden worksheets | xlsx | high |
+| Hidden rows / hidden columns | xlsx | high |
+| Unaccepted revisions (tracked insertions/deletions) | docx | high |
+| Comments | docx, xlsx, pptx | high |
+| Hidden slides | pptx | high |
+| Speaker notes | pptx | high |
+| Pivot caches (cached source data) | xlsx | critical |
+| External links to local paths | docx, xlsx, pptx | critical |
+| Macro project (`vbaProject`) | docx, xlsx, pptx | critical |
+| Embedded objects | docx, xlsx, pptx | critical |
+| Custom XML parts | docx, xlsx, pptx | high |
+| Author / company metadata | docx, xlsx, pptx | warn |
+| Hidden text | docx | warn |
+
+Severities are defaults for triage, not a verdict on your document: a hidden
+sheet may be intentional, and speaker notes may be exactly what you want to
+share. `sendvet` surfaces them so the decision is yours, made on purpose.
+
+## Usage
+
+```console
+sendvet check <file.docx|file.xlsx|file.pptx> [--json] [--fail-on warn|high|critical]
+```
+
+- `--json` — emit a machine-readable report instead of human-readable text.
+- `--fail-on warn|high|critical` — lowest severity that makes the exit code
+  `1`. The default is `high`, so warnings are reported but do not fail the
+  check. Use `--fail-on warn` for a strict pre-send gate, or
+  `--fail-on critical` to only block on the most serious findings.
+
+### Example (real output, bundled example)
+
+```console
+$ sendvet check examples/evil-quote.xlsx
+sendvet check examples/evil-quote.xlsx (xlsx, 7 parts)
+✗ [critical] EXTERNAL_LOCAL_PATH ×1 — external link(s) point at a local file path; your folder/user name can leak
+✗ [critical] PIVOT_CACHE ×1 — PivotTable cache records present; source rows may still be inside even if the source sheet was deleted
+✗ [critical] VERY_HIDDEN_SHEET ×1 — veryHidden worksheet(s); invisible in the UI but fully readable by recipients
+✗ [high] COMMENTS ×1 — comment part(s) present; review comments travel with the file
+✗ [high] HIDDEN_ROWS_COLS ×2 — 1 hidden row(s) and 1 hidden column(s); values still travel
+✗ [high] HIDDEN_SHEET ×1 — hidden worksheet(s) present
+! [warn] METADATA ×1 — document metadata present (author); values not shown
+verdict: do-not-send
+```
+
+Note what is *not* in that output: comment text, hidden sheet contents, the
+local path, or the author's name. Findings carry type, count, and location
+only. (Fix suggestions are printed under each finding; trimmed here.)
+
+### JSON report
+
+```console
+$ sendvet check examples/leaky-deck.pptx --json
+```
+
+```json
+{
+  "tool": "sendvet", "version": "0.1.0",
+  "file": "examples/leaky-deck.pptx", "kind": "pptx", "parts": 6, "verdict": "do-not-send",
+  "findings": [
+    {"severity": "high", "code": "HIDDEN_SLIDE", "count": 1, "location": "ppt/slides/", "message": "hidden slide(s) present", "message_zh": "含隐藏幻灯片", "fix": "delete hidden slides you do not intend to share", "fix_zh": "删除不打算分享的隐藏幻灯片"},
+    {"severity": "high", "code": "SPEAKER_NOTES", "count": 1, "location": "ppt/notesSlides/", "message": "speaker notes present; your talk track travels with the deck", "message_zh": "含演讲者备注，你的讲稿会随演示文件发出", "fix": "send a notes-free copy if notes are private", "fix_zh": "备注私密时发送无备注副本"}
+  ]
+}
+```
+
+### In scripts and agent workflows
+
+```sh
+if sendvet check report.docx --json > report.sendvet.json; then
+  echo "clear to send"
+else
+  case $? in
+    1) echo "hidden content found — review report.sendvet.json before sending" ;;
+    2) echo "sendvet could not check this file" ;;
+  esac
+fi
+```
+
+An agent skill for driving `sendvet` is included at
+[`skills/sendvet/SKILL.md`](skills/sendvet/SKILL.md).
+
+## Privacy and safety model
+
+- **Read-only.** `sendvet` opens the file and reads it. It does not modify,
+  clean, repair, or re-save anything, and it makes no network requests.
+- **No echo by default.** Reports contain finding types, counts, and
+  structural locations — not comment/note/hidden-text content, not author or
+  company names, not local file paths found in external links.
+- **Not an antivirus.** A macro finding means "a macro project is present",
+  not "this file is malicious". `sendvet` makes no malware judgement.
+- **Not a cleaner.** If it finds something, removing it is up to you (for
+  example with Document Inspector) — then re-run `sendvet` to confirm.
+- **Office Open XML only.** `.docx`, `.xlsx`, `.pptx`. Legacy binary formats
+  (`.doc`, `.xls`, `.ppt`), macro-enabled formats, and PDFs are unsupported
+  and exit with code `2`.
+
+A clean `sendvet` result means none of the checks above fired. It is not a
+guarantee that a document contains nothing sensitive — visible content is
+your responsibility, and no checker can know what you meant to share.
+
+## Install
+
+Build from source (requires a Rust toolchain):
+
+```console
+$ git clone https://github.com/xiaoyuzhou21/sendvet
+$ cd sendvet
+$ cargo build --release
+$ ./target/release/sendvet check <file>
+```
+
+Prebuilt binary: see GitHub Releases (Linux x86_64). crates.io: not yet published.
+
+- Binary size: 357,000 bytes (~349 KiB, Linux x86_64 release, stripped; measured 2026-12-26)
+- Tests: 8 unit tests, all passing (2026-12-26)
+- Performance: checks the bundled examples in well under a second locally
+
+## Related tools
+
+Part of a small family of single-purpose, agent-friendly checkers:
+
+- [pipefit](https://github.com/xiaoyuzhou21/pipefit) — score how
+  agent-friendly a CLI is.
+- unpackvet (coming soon) — vet an archive
+  before extracting it.
+
+`sendvet` applies the same idea at the other end of the workflow: vet an
+Office file before *sending* it.
+
+## Contributing
+
+Bug reports, synthetic test fixtures, and new checks are welcome — see
+[CONTRIBUTING.md](CONTRIBUTING.md), including a list of good first issues.
+Please never attach real confidential documents to issues or pull requests;
+see [SECURITY.md](SECURITY.md) for reporting security problems.
+
+## License
+
+MIT — see [LICENSE](LICENSE).

@@ -1,0 +1,625 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b1020">
+<meta name="description" content="sendvet — Office 发送前泄密体检。你以为删了，其实还在。">
+<title>sendvet · 你以为删了，其实还在</title>
+<style>
+:root{
+  --bg:#0b1020; --bg2:#111832; --card:#151d3a; --card2:#1a2450;
+  --ink:#f4f6ff; --muted:#a7b0d4; --faint:#7884ad;
+  --line:rgba(167,176,212,.18);
+  --red:#ff5a6a; --red-bg:rgba(255,90,106,.13);
+  --amber:#ffb224; --amber-bg:rgba(255,178,36,.13);
+  --green:#2fd68a; --green-bg:rgba(47,214,138,.13);
+  --blue:#5ea8ff; --violet:#9b7bff;
+  --radius:20px;
+  --shadow:0 18px 44px rgba(0,0,0,.38);
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html{scroll-behavior:smooth}
+body{
+  margin:0;color:var(--ink);
+  font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",system-ui,sans-serif;
+  background:
+    radial-gradient(560px 380px at 88% -6%,rgba(155,123,255,.34),transparent 62%),
+    radial-gradient(520px 360px at -12% 22%,rgba(94,168,255,.24),transparent 60%),
+    radial-gradient(460px 340px at 110% 78%,rgba(255,90,106,.16),transparent 62%),
+    linear-gradient(180deg,var(--bg),#0d1330 46%,var(--bg));
+  min-height:100dvh;
+}
+.wrap{max-width:540px;margin:0 auto;padding:max(18px,env(safe-area-inset-top)) 16px calc(34px + env(safe-area-inset-bottom))}
+a{color:var(--blue)}
+button{font:inherit;color:inherit;cursor:pointer}
+:focus-visible{outline:3px solid rgba(94,168,255,.75);outline-offset:3px;border-radius:10px}
+
+/* ---------- hero ---------- */
+.top{display:flex;align-items:center;gap:11px}
+.logo{width:44px;height:44px;flex:0 0 44px;border-radius:14px;display:grid;place-items:center;
+  background:linear-gradient(145deg,#2b3a7d,#17204a);border:1px solid var(--line);box-shadow:var(--shadow)}
+.logo svg{width:26px;height:26px}
+.wordmark{font-size:23px;font-weight:800;letter-spacing:.2px;line-height:1}
+.wordmark small{display:block;margin-top:5px;font-size:12px;font-weight:600;color:var(--muted);letter-spacing:.14em}
+.pill{margin-left:auto;flex:0 0 auto;font-size:11.5px;font-weight:700;color:#cfe0ff;
+  border:1px solid rgba(94,168,255,.4);background:rgba(94,168,255,.12);
+  padding:6px 10px;border-radius:999px;white-space:nowrap}
+h1{margin:30px 0 0;font-size:clamp(36px,10.5vw,50px);line-height:1.14;letter-spacing:-.01em;font-weight:900}
+h1 .hl{color:transparent;background:linear-gradient(92deg,#ff8a94,var(--amber) 58%,#ffe29a);
+  -webkit-background-clip:text;background-clip:text}
+.lede{margin:16px 0 0;font-size:16.5px;line-height:1.72;color:#d5dbf6}
+.lede b{color:#fff}
+.badges{display:flex;flex-wrap:wrap;gap:8px;margin-top:18px}
+.badges span{font-size:12.5px;font-weight:650;color:#dbe3ff;padding:7px 11px;border-radius:999px;
+  background:rgba(255,255,255,.06);border:1px solid var(--line)}
+.badges span::before{content:"✓ ";color:var(--green);font-weight:900}
+
+/* ---------- terminal ---------- */
+.term{margin-top:22px;border-radius:18px;overflow:hidden;border:1px solid var(--line);
+  background:#070b1a;box-shadow:var(--shadow)}
+.term-bar{display:flex;align-items:center;gap:7px;padding:11px 14px;background:rgba(255,255,255,.045);
+  border-bottom:1px solid var(--line);font-size:12px;color:var(--faint)}
+.dot{width:10px;height:10px;border-radius:50%}
+.term pre{margin:0;padding:16px;font:13.5px/1.75 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  white-space:pre-wrap;word-break:break-all;color:#c9d4ff}
+.term .cmd{color:#fff;font-weight:700}
+.term .prompt{color:var(--green);font-weight:800}
+.term .r{color:#ff8a94}.term .y{color:#ffcf6b}.term .g{color:#5ee8ab}.term .dim{color:#7d89b5}
+
+/* ---------- sections ---------- */
+section{margin-top:34px}
+.kicker{font-size:12px;font-weight:800;letter-spacing:.22em;color:var(--blue);margin:0 0 8px}
+h2{margin:0;font-size:25px;line-height:1.3;font-weight:850}
+.sub{margin:9px 0 0;color:var(--muted);font-size:14.5px;line-height:1.7}
+
+/* ---------- samples ---------- */
+.samples{display:grid;gap:12px;margin-top:18px}
+.sample{width:100%;text-align:left;display:flex;gap:14px;align-items:flex-start;
+  padding:17px;border-radius:var(--radius);border:1px solid var(--line);
+  background:linear-gradient(160deg,rgba(255,255,255,.065),rgba(255,255,255,.025));
+  transition:transform .15s ease,border-color .15s ease,background .15s ease}
+.sample:active{transform:scale(.985)}
+.sample[aria-pressed="true"]{border-color:rgba(94,168,255,.75);background:linear-gradient(160deg,rgba(94,168,255,.17),rgba(155,123,255,.1))}
+.file-ico{width:46px;height:46px;flex:0 0 46px;border-radius:13px;display:grid;place-items:center;
+  font-size:12px;font-weight:900;letter-spacing:.03em;color:#fff}
+.xls{background:linear-gradient(145deg,#1e9e62,#0f6e42)}
+.doc{background:linear-gradient(145deg,#2f7de1,#174f96)}
+.ppt{background:linear-gradient(145deg,#e86a3c,#b33d16)}
+.sample h3{margin:1px 0 5px;font-size:16.5px;line-height:1.4}
+.sample p{margin:0;font-size:13.5px;line-height:1.6;color:var(--muted)}
+.sample .go{margin-left:auto;flex:0 0 auto;align-self:center;font-size:13px;font-weight:800;color:var(--blue);white-space:nowrap}
+
+/* ---------- report ---------- */
+.report{margin-top:16px;border-radius:24px;border:1px solid var(--line);overflow:hidden;
+  background:linear-gradient(180deg,rgba(255,255,255,.055),rgba(255,255,255,.02));box-shadow:var(--shadow)}
+.report-head{padding:18px 18px 0}
+.report-title{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.report-title h3{margin:0;font-size:17px;word-break:break-all}
+.demo-tag{font-size:11px;font-weight:800;letter-spacing:.08em;color:#1a1405;background:var(--amber);
+  padding:4px 8px;border-radius:999px;white-space:nowrap}
+.report-meta{margin-top:7px;font-size:12.5px;color:var(--faint);line-height:1.6}
+.scan{height:8px;border-radius:99px;background:rgba(255,255,255,.09);margin:16px 18px 0;overflow:hidden}
+.scan i{display:block;height:100%;width:0;border-radius:99px;
+  background:linear-gradient(90deg,var(--blue),var(--violet),var(--amber));transition:width .12s linear}
+.scan-label{padding:8px 18px 0;font-size:12.5px;color:var(--muted);min-height:20px}
+.verdict{margin:16px 18px 0;padding:16px;border-radius:18px;display:flex;gap:13px;align-items:flex-start}
+.verdict .v-ico{width:42px;height:42px;flex:0 0 42px;border-radius:50%;display:grid;place-items:center;font-size:21px;font-weight:900}
+.verdict h4{margin:0;font-size:18px;line-height:1.35}
+.verdict p{margin:5px 0 0;font-size:13.5px;line-height:1.65;color:#e6eaff}
+.verdict.block{background:var(--red-bg);border:1px solid rgba(255,90,106,.45)}
+.verdict.block .v-ico{background:var(--red);color:#2b060b}
+.verdict.warn{background:var(--amber-bg);border:1px solid rgba(255,178,36,.45)}
+.verdict.warn .v-ico{background:var(--amber);color:#2b1d02}
+.verdict.pass{background:var(--green-bg);border:1px solid rgba(47,214,138,.45)}
+.verdict.pass .v-ico{background:var(--green);color:#03251a}
+.counts{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:14px 18px 0}
+.count{border-radius:16px;padding:13px 8px;text-align:center;border:1px solid var(--line);background:rgba(0,0,0,.18)}
+.count b{display:block;font-size:26px;line-height:1.1}
+.count span{font-size:12px;color:var(--muted);font-weight:650}
+.count.c-red b{color:var(--red)} .count.c-amber b{color:var(--amber)} .count.c-green b{color:var(--green)}
+.findings{padding:16px 18px 4px;display:grid;gap:10px}
+.finding{border-radius:16px;border:1px solid var(--line);background:rgba(7,11,26,.45);overflow:hidden}
+.finding>button{width:100%;display:flex;gap:11px;align-items:flex-start;text-align:left;
+  padding:14px;background:none;border:0}
+.sev{flex:0 0 auto;font-size:11px;font-weight:900;letter-spacing:.06em;padding:4px 8px;border-radius:999px;margin-top:1px}
+.sev.red{background:var(--red);color:#2b060b}
+.sev.amber{background:var(--amber);color:#2b1d02}
+.sev.green{background:var(--green);color:#03251a}
+.finding h5{margin:0;font-size:15px;line-height:1.45}
+.finding .where{margin-top:3px;font-size:12.5px;color:var(--faint);line-height:1.55;word-break:break-all}
+.finding .chev{margin-left:auto;flex:0 0 auto;color:var(--faint);font-size:15px;transition:transform .18s ease;padding-top:2px}
+.finding.open .chev{transform:rotate(180deg)}
+.finding .detail{display:none;padding:0 14px 15px 14px;font-size:13.5px;line-height:1.72;color:#d9def7}
+.finding.open .detail{display:block}
+.detail .fix{margin-top:10px;padding:11px 12px;border-radius:12px;background:rgba(94,168,255,.1);
+  border:1px solid rgba(94,168,255,.28)}
+.detail .fix b{color:#bcd7ff}
+.redacted{display:inline-block;padding:1px 7px;border-radius:6px;background:rgba(255,255,255,.12);
+  color:#fff;font-size:12px;font-weight:700;letter-spacing:.06em}
+.report-foot{padding:14px 18px 18px}
+.exit-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:12.5px;color:var(--muted)}
+.exit-code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-weight:800;
+  padding:5px 9px;border-radius:8px;background:rgba(0,0,0,.35);border:1px solid var(--line);color:#fff}
+.json-btn{margin-top:13px;width:100%;min-height:48px;border-radius:14px;border:1px solid rgba(94,168,255,.5);
+  background:rgba(94,168,255,.12);font-weight:800;font-size:14.5px}
+.json-box{display:none;margin-top:12px;border-radius:14px;background:#070b1a;border:1px solid var(--line);overflow:hidden}
+.json-box.open{display:block}
+.json-box pre{margin:0;padding:14px;font:12px/1.7 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  color:#b9f4d4;white-space:pre-wrap;word-break:break-all;max-height:340px;overflow:auto}
+.copy-btn{width:100%;min-height:44px;border:0;border-top:1px solid var(--line);background:rgba(255,255,255,.05);font-weight:750;font-size:13.5px}
+.empty{padding:26px 18px;text-align:center;color:var(--muted);font-size:14.5px;line-height:1.75}
+.empty .big{font-size:34px;display:block;margin-bottom:8px}
+
+/* ---------- checklist ---------- */
+.checks{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:18px}
+.check{padding:15px;border-radius:17px;border:1px solid var(--line);
+  background:linear-gradient(160deg,rgba(255,255,255,.055),rgba(255,255,255,.02))}
+.check .ci{font-size:21px;line-height:1}
+.check h3{margin:9px 0 5px;font-size:14.5px;line-height:1.45}
+.check p{margin:0;font-size:12.5px;line-height:1.62;color:var(--muted)}
+
+/* ---------- grades ---------- */
+.grades{display:grid;gap:10px;margin-top:18px}
+.grade{display:flex;gap:13px;padding:16px;border-radius:18px;border:1px solid var(--line);align-items:flex-start}
+.grade .g-dot{width:15px;height:15px;flex:0 0 15px;border-radius:50%;margin-top:4px}
+.grade h3{margin:0;font-size:15.5px}
+.grade p{margin:4px 0 0;font-size:13.5px;line-height:1.65;color:var(--muted)}
+.grade code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;color:#fff;
+  background:rgba(0,0,0,.35);padding:2px 7px;border-radius:6px;border:1px solid var(--line)}
+.g-red{background:var(--red-bg)} .g-red .g-dot{background:var(--red);box-shadow:0 0 0 5px rgba(255,90,106,.18)}
+.g-amber{background:var(--amber-bg)} .g-amber .g-dot{background:var(--amber);box-shadow:0 0 0 5px rgba(255,178,36,.18)}
+.g-green{background:var(--green-bg)} .g-green .g-dot{background:var(--green);box-shadow:0 0 0 5px rgba(47,214,138,.18)}
+
+/* ---------- picker ---------- */
+.picker{margin-top:18px;padding:20px;border-radius:var(--radius);text-align:center;
+  border:1.5px dashed rgba(94,168,255,.55);background:rgba(94,168,255,.07)}
+.picker .big{font-size:34px}
+.picker h3{margin:10px 0 6px;font-size:17px}
+.picker p{margin:0 auto;max-width:400px;font-size:13.5px;line-height:1.7;color:var(--muted)}
+.pick-btn{display:inline-flex;align-items:center;justify-content:center;min-height:50px;margin-top:16px;
+  padding:0 24px;border-radius:14px;background:linear-gradient(92deg,#2f7de1,#6a55e8);
+  color:#fff;font-weight:850;font-size:15px;box-shadow:0 10px 26px rgba(70,100,230,.4)}
+.pick-btn:active{transform:scale(.98)}
+input[type=file]{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden}
+.picked{display:none;margin-top:16px;text-align:left;padding:15px;border-radius:15px;
+  background:rgba(7,11,26,.55);border:1px solid var(--line);font-size:13.5px;line-height:1.75;color:#dbe3ff;word-break:break-all}
+.picked.show{display:block}
+.picked b{color:#fff}
+.picked .note{color:var(--amber);font-weight:700}
+
+.privacy{margin-top:18px;padding:17px;border-radius:var(--radius);border:1px solid rgba(47,214,138,.35);
+  background:var(--green-bg);font-size:14px;line-height:1.75;color:#dcf7ea}
+.privacy b{color:#fff}
+footer{margin-top:38px;padding-top:20px;border-top:1px solid var(--line);
+  font-size:12.5px;line-height:1.8;color:var(--faint);text-align:center}
+footer .slogan{font-size:15px;font-weight:800;color:var(--muted)}
+@media (max-width:360px){.checks{grid-template-columns:1fr}.sample .go{display:none}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
+</style>
+</head>
+<body>
+<main class="wrap">
+
+  <!-- ===== hero ===== -->
+  <header>
+    <div class="top">
+      <div class="logo" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="#8fc2ff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 3l7 3v5c0 4.6-3 8.4-7 10-4-1.6-7-5.4-7-10V6l7-3z"/>
+          <circle cx="12" cy="11" r="3.1"/><path d="M14.3 13.3L17 16"/>
+        </svg>
+      </div>
+      <div class="wordmark">sendvet<small>OFFICE 发送前体检</small></div>
+      <span class="pill">离线演示</span>
+    </div>
+
+    <h1>你以为删了，<br><span class="hl">其实还在。</span></h1>
+    <p class="lede">报价单发出去之前，里面可能还藏着<b>成本表、底价修订、内部批注</b>——
+      表面看不见，文件里却原封不动。<b>sendvet</b> 在发送前把 Word / Excel / PPT
+      翻个底朝天，只报「有什么、在哪」，<b>绝不回显敏感值本身</b>。</p>
+
+    <div class="badges" aria-label="产品特点">
+      <span>只读检查，不改原文件</span>
+      <span>不回显敏感值</span>
+      <span>JSON + 退出码过闸</span>
+      <span>本地运行，不上传</span>
+    </div>
+
+    <div class="term" aria-label="命令行示例">
+      <div class="term-bar"><span class="dot" style="background:#ff5a6a"></span><span class="dot" style="background:#ffb224"></span><span class="dot" style="background:#2fd68a"></span><span style="margin-left:6px">终端</span></div>
+<pre><span class="prompt">$</span> <span class="cmd">sendvet check 报价单.xlsx</span>
+<span class="r">🔴 拦截</span>  veryHidden 隐藏表 ×1 · 未接受修订 ×3 · 批注 ×2
+<span class="y">🟡 警告</span>  外部链接含本地路径 · 作者信息残留
+<span class="dim">敏感值已打码 · 原文件未修改 · exit 1</span></pre>
+    </div>
+  </header>
+
+  <!-- ===== samples ===== -->
+  <section aria-labelledby="samples-h">
+    <p class="kicker">一键样例</p>
+    <h2 id="samples-h">点一个，看看会查出什么</h2>
+    <p class="sub">以下报告由本页 JS 在浏览器内模拟生成，<b style="color:var(--amber)">全部是演示数据</b>，
+      不对应任何真实文件；真实检查请用 sendvet 命令行在本机运行。</p>
+
+    <div class="samples" role="group" aria-label="演示样例">
+      <button class="sample" type="button" data-sample="quote" aria-pressed="false">
+        <span class="file-ico xls">XLSX</span>
+        <span>
+          <h3>① 表面干净的报价单</h3>
+          <p>发给客户前看着没问题——点开看看里面藏了什么。</p>
+        </span>
+        <span class="go">体检 →</span>
+      </button>
+      <button class="sample" type="button" data-sample="clean" aria-pressed="false">
+        <span class="file-ico doc">DOCX</span>
+        <span>
+          <h3>② 干净文件</h3>
+          <p>该清的都清了。这样的文件，sendvet 直接放行。</p>
+        </span>
+        <span class="go">体检 →</span>
+      </button>
+      <button class="sample" type="button" data-sample="ppt" aria-pressed="false">
+        <span class="file-ico ppt">PPTX</span>
+        <span>
+          <h3>③ 路演 PPT</h3>
+          <p>幻灯片很漂亮，可演讲者备注里写了不该说的话。</p>
+        </span>
+        <span class="go">体检 →</span>
+      </button>
+    </div>
+
+    <div class="report" id="report" aria-live="polite">
+      <div class="empty" id="report-empty">
+        <span class="big" aria-hidden="true">🩺</span>
+        还没开始体检。<br>点上面任意一个样例，报告会出现在这里。
+      </div>
+      <div id="report-body" hidden>
+        <div class="report-head">
+          <div class="report-title">
+            <h3 id="r-file"></h3>
+            <span class="demo-tag">演示数据</span>
+          </div>
+          <div class="report-meta" id="r-meta"></div>
+        </div>
+        <div class="scan" aria-hidden="true"><i id="scan-bar"></i></div>
+        <div class="scan-label" id="scan-label"></div>
+        <div id="r-result" hidden>
+          <div class="verdict" id="r-verdict">
+            <span class="v-ico" id="r-verdict-ico" aria-hidden="true"></span>
+            <span><h4 id="r-verdict-title"></h4><p id="r-verdict-desc"></p></span>
+          </div>
+          <div class="counts">
+            <div class="count c-red"><b id="n-red">0</b><span>🔴 拦截项</span></div>
+            <div class="count c-amber"><b id="n-amber">0</b><span>🟡 警告项</span></div>
+            <div class="count c-green"><b id="n-green">0</b><span>🟢 已通过</span></div>
+          </div>
+          <div class="findings" id="r-findings"></div>
+          <div class="report-foot">
+            <div class="exit-row">
+              <span>给 AI agent / 脚本过闸：</span>
+              <span class="exit-code" id="r-exit"></span>
+              <span id="r-exit-note"></span>
+            </div>
+            <button class="json-btn" type="button" id="json-toggle" aria-expanded="false">{ } 查看 JSON 报告（演示）</button>
+            <div class="json-box" id="json-box">
+              <pre id="json-pre"></pre>
+              <button class="copy-btn" type="button" id="json-copy">复制 JSON</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===== checklist ===== -->
+  <section aria-labelledby="checks-h">
+    <p class="kicker">查什么</p>
+    <h2 id="checks-h">看不见，但还在的东西</h2>
+    <p class="sub">这些内容在正常打开文件时几乎不会露面，收件人却能轻易翻出来——
+      甚至不用翻，转发、另存、解包就全暴露了。</p>
+    <div class="checks">
+      <div class="check"><span class="ci" aria-hidden="true">🫥</span><h3>veryHidden 隐藏表</h3><p>Excel 里连「取消隐藏」菜单都看不到的表，成本、底价常藏这里。</p></div>
+      <div class="check"><span class="ci" aria-hidden="true">✏️</span><h3>未接受的修订</h3><p>删掉的旧价格、改过的条款，只要没接受修订就还在文件里。</p></div>
+      <div class="check"><span class="ci" aria-hidden="true">💬</span><h3>批注</h3><p>「这家可以再压一压」之类的内部讨论，跟着文件一起发走。</p></div>
+      <div class="check"><span class="ci" aria-hidden="true">🎤</span><h3>演讲者备注</h3><p>PPT 备注里的谈判底线、未公开数字，收件人一键可见。</p></div>
+      <div class="check"><span class="ci" aria-hidden="true">🎞️</span><h3>隐藏幻灯片</h3><p>放映时不显示，不代表不存在——备份页、旧方案都在。</p></div>
+      <div class="check"><span class="ci" aria-hidden="true">🗄️</span><h3>PivotCache 原始数据</h3><p>透视表只露汇总，缓存里却存着全量明细行。</p></div>
+      <div class="check"><span class="ci" aria-hidden="true">🔗</span><h3>外部链接与本地路径</h3><p>链接目标暴露你的目录结构、用户名甚至服务器地址。</p></div>
+      <div class="check"><span class="ci" aria-hidden="true">⚙️</span><h3>宏</h3><p>VBA 宏可能含内部逻辑、接口地址，也会触发对方安全拦截。</p></div>
+      <div class="check"><span class="ci" aria-hidden="true">📎</span><h3>嵌入对象</h3><p>嵌进去的整份表格/文档，双击就能打开原件。</p></div>
+      <div class="check"><span class="ci" aria-hidden="true">👤</span><h3>作者信息</h3><p>作者、最后修改者、公司名、修订历史等元数据残留。</p></div>
+    </div>
+  </section>
+
+  <!-- ===== grades ===== -->
+  <section aria-labelledby="grades-h">
+    <p class="kicker">红黄绿分级</p>
+    <h2 id="grades-h">人看颜色，机器看退出码</h2>
+    <p class="sub">同一份报告，两种读法：你一眼决定发不发；AI agent 和发送脚本靠
+      JSON + 退出码自动过闸，不用猜。</p>
+    <div class="grades">
+      <div class="grade g-red"><span class="g-dot" aria-hidden="true"></span>
+        <span><h3>🔴 拦截 · 先别发</h3>
+        <p>发现大概率泄密的内容（隐藏表、修订、备注…）。处理干净再发。
+        退出码 <code>exit 1</code>，脚本应中止发送。</p></span></div>
+      <div class="grade g-amber"><span class="g-dot" aria-hidden="true"></span>
+        <span><h3>🟡 警告 · 看一眼再发</h3>
+        <p>不一定泄密，但值得确认（作者信息、本地路径…）。
+        默认不阻断（exit 0）；加 <code>--fail-on warn</code> 时 exit 1 阻断。</p></span></div>
+      <div class="grade g-green"><span class="g-dot" aria-hidden="true"></span>
+        <span><h3>🟢 通过 · 放心发</h3>
+        <p>全部检查项干净。退出码 <code>exit 0</code>，自动流程直接放行。</p></span></div>
+    </div>
+  </section>
+
+  <!-- ===== local file ===== -->
+  <section aria-labelledby="pick-h">
+    <p class="kicker">试试你的文件</p>
+    <h2 id="pick-h">选个文件看看（只看名字和大小）</h2>
+    <div class="picker">
+      <span class="big" aria-hidden="true">📂</span>
+      <h3>本页不会读取文件内容</h3>
+      <p>出于演示页的定位，这里<b style="color:#fff">只显示文件名和大小，不解析、不上传</b>，
+        断网也能用。真正的体检由 sendvet 在你本机只读完成。</p>
+      <label class="pick-btn" for="file-input">选择本地文件</label>
+      <input type="file" id="file-input" accept=".docx,.xlsx,.pptx,.doc,.xls,.ppt,.xlsm,.docm,.pptm">
+      <div class="picked" id="picked" aria-live="polite"></div>
+    </div>
+
+    <div class="privacy">
+      <b>🔒 为什么可以放心：</b>sendvet 只读打开文件、不修改原件；
+      报告只写「类型 + 位置 + 数量」，敏感值一律打码为
+      <span class="redacted">已打码</span>，不会把底价、备注原文再抄一遍进日志；
+      全程本地运行，没有云端上传这一步。
+    </div>
+  </section>
+
+  <footer>
+    <div class="slogan">sendvet · 你以为删了，其实还在。</div>
+    Office 发送前泄密体检 · 本页为离线演示，报告均为演示数据<br>
+    真实检查：<span style="font-family:ui-monospace,Menlo,Consolas,monospace">sendvet check &lt;文件&gt;</span>
+  </footer>
+</main>
+
+<script>
+"use strict";
+/* ============================================================
+   sendvet 离线演示页 —— 全部报告为浏览器内模拟的演示数据，
+   不读取、不上传任何真实文件内容。
+   ============================================================ */
+var SAMPLES = {
+  quote: {
+    file: "报价单.xlsx",
+    meta: "Excel 工作簿 · 演示样例 ① · 表面只有一张报价表",
+    verdict: "block",
+    verdictTitle: "🔴 先别发 — 查到 3 类泄密项",
+    verdictDesc: "这份报价单表面干净，文件里却藏着成本表、被删掉的旧报价和内部批注。客户拿到后几分钟就能翻出来。",
+    exitCode: 1, exitNote: "脚本 / agent 应中止发送",
+    findings: [
+      { sev:"red", title:"veryHidden 隐藏表 ×1", where:"工作表「成本测算」（演示名）· 状态 veryHidden，菜单里看不到",
+        detail:"普通隐藏还能在「取消隐藏」里露面，veryHidden 连入口都不给——但数据完整躺在文件里，改一行属性就全显形。表内含成本与毛利测算，内容 <span class='redacted'>已打码</span>，报告不回显。",
+        fix:"另存为「只含报价表」的新文件再发；不要只删表——删之前确认没有公式引用它。" },
+      { sev:"red", title:"未接受的修订 ×3", where:"「报价」表 · 含被删除的旧单价与折扣条款",
+        detail:"修订没被接受，删掉的文字就还留在文件里：旧单价 <span class='redacted'>已打码</span>、原折扣条件 <span class='redacted'>已打码</span>。对方打开修订视图即可对照你降了多少。",
+        fix:"逐条接受或拒绝全部修订，保存后再跑一次 sendvet check。" },
+      { sev:"red", title:"批注 ×2", where:"「报价」表 · 含内部议价讨论",
+        detail:"批注里是内部口径（原文 <span class='redacted'>已打码</span>）。批注默认不显眼，但收件人点开就是完整的谈判底牌。",
+        fix:"删除全部批注；内部讨论请挪到不随文件走的渠道。" },
+      { sev:"amber", title:"外部链接含本地路径 ×1", where:"链接目标指向本机目录（路径 <span class='redacted'>已打码</span>）",
+        detail:"链接暴露了你的目录结构与用户名，还可能让对方打开时弹更新提示，显得不专业。",
+        fix:"把链接公式改为粘贴数值，或指向公开可达的位置。" },
+      { sev:"amber", title:"作者信息残留", where:"文档属性 · 作者 / 最后修改者 / 公司名",
+        detail:"属性里留有个人与公司信息（<span class='redacted'>已打码</span>）。不一定泄密，但值得确认是不是你想让对方知道的身份。",
+        fix:"用「检查文档」清理属性，或按公司口径统一署名。" },
+      { sev:"green", title:"其余 5 项通过", where:"宏 · 嵌入对象 · PivotCache · 隐藏行列 · 命名区域",
+        detail:"未发现宏、嵌入对象与透视缓存等残留。把上面红黄项处理完，这份文件就可以发了。",
+        fix:"处理后复检，目标 exit 0。" }
+    ]
+  },
+  clean: {
+    file: "项目说明.docx",
+    meta: "Word 文档 · 演示样例 ② · 发送前已清理",
+    verdict: "pass",
+    verdictTitle: "🟢 通过 — 可以放心发",
+    verdictDesc: "修订已全部接受、批注已清、属性已整理。sendvet 全部检查项干净，这正是发送前该有的样子。",
+    exitCode: 0, exitNote: "自动流程可直接放行",
+    findings: [
+      { sev:"green", title:"修订与批注：干净", where:"未发现未接受修订 · 未发现批注",
+        detail:"文档里没有「删了但还在」的文字，也没有内部讨论残留。",
+        fix:"无需处理。" },
+      { sev:"green", title:"隐藏内容：干净", where:"无隐藏文字 · 无嵌入对象 · 无宏",
+        detail:"没有藏起来的段落、整份嵌入文件或 VBA 宏。",
+        fix:"无需处理。" },
+      { sev:"green", title:"链接与元数据：干净", where:"无本地路径外链 · 作者信息已按口径整理",
+        detail:"不暴露本机目录，署名与对外口径一致。",
+        fix:"无需处理。" }
+    ]
+  },
+  ppt: {
+    file: "路演终版.pptx",
+    meta: "PowerPoint · 演示样例 ③ · 18 页可见幻灯片",
+    verdict: "block",
+    verdictTitle: "🔴 先别发 — 备注和隐藏页在泄密",
+    verdictDesc: "放映时一切正常，但文件里带着演讲者备注、2 页隐藏的旧方案和一份嵌入的财务表。投资人收到源文件，等于收到你的底稿。",
+    exitCode: 1, exitNote: "脚本 / agent 应中止发送",
+    findings: [
+      { sev:"red", title:"演讲者备注 ×11 页", where:"含谈判底线与未公开数字（原文 <span class='redacted'>已打码</span>）",
+        detail:"备注在放映时只有你看得见，文件发出去后对方在「备注页」视图里逐页可读——包括你准备被问到才说的数字。",
+        fix:"对外版先清空备注；自用版与对外版分开保存，别混发。" },
+      { sev:"red", title:"隐藏幻灯片 ×2", where:"旧版估值页 · 已否决的方案页（标题 <span class='redacted'>已打码</span>）",
+        detail:"隐藏只是放映时跳过，缩略图栏里取消隐藏即可查看。旧估值与现价的落差会成为谈判把柄。",
+        fix:"对外版直接删除隐藏页，不要只隐藏。" },
+      { sev:"amber", title:"嵌入对象 ×1", where:"第 9 页图表背后嵌有整份 Excel（内容 <span class='redacted'>已打码</span>）",
+        detail:"图表看着是图片，双击却能打开背后的完整工作簿，明细行全在。",
+        fix:"把图表粘贴为图片，或只保留汇总数据的工作簿。" },
+      { sev:"amber", title:"作者信息残留", where:"文档属性 · 作者 / 公司名",
+        detail:"属性信息（<span class='redacted'>已打码</span>）与路演对外口径是否一致，请确认。",
+        fix:"按对外口径统一属性后复检。" },
+      { sev:"green", title:"其余 4 项通过", where:"宏 · 外部链接 · 批注 · 修订",
+        detail:"未发现宏、本地路径外链等残留。清掉备注与隐藏页后即可发送。",
+        fix:"处理后复检，目标 exit 0。" }
+    ]
+  }
+};
+
+var SCAN_STEPS = ["只读打开文件…","扫描隐藏表 / 隐藏页…","查修订与批注…","查备注与嵌入对象…","查链接、宏与元数据…","汇总分级…"];
+var $ = function(id){ return document.getElementById(id); };
+var timer = null, current = null;
+
+function sevLabel(sev){ return sev === "red" ? "🔴 拦截" : sev === "amber" ? "🟡 警告" : "🟢 通过"; }
+
+function buildJSON(s){
+  return {
+    tool: "sendvet", demo: true, file: s.file,
+    verdict: s.verdict, exit_code: s.exitCode,
+    summary: {
+      block: s.findings.filter(function(f){return f.sev==="red";}).length,
+      warn:  s.findings.filter(function(f){return f.sev==="amber";}).length,
+      pass:  s.findings.filter(function(f){return f.sev==="green";}).length
+    },
+    findings: s.findings.map(function(f){
+      return { severity: f.sev, title: f.title.replace(/<[^>]+>/g,""),
+               location: f.where.replace(/<[^>]+>/g,""), sensitive_values: "redacted" };
+    }),
+    note: "演示数据 · 敏感值不回显 · 原文件未修改"
+  };
+}
+
+function renderReport(s){
+  $("r-verdict").className = "verdict " + s.verdict;
+  $("r-verdict-ico").textContent = s.verdict === "block" ? "✕" : s.verdict === "warn" ? "!" : "✓";
+  $("r-verdict-title").textContent = s.verdictTitle;
+  $("r-verdict-desc").textContent = s.verdictDesc;
+  $("n-red").textContent   = s.findings.filter(function(f){return f.sev==="red";}).length;
+  $("n-amber").textContent = s.findings.filter(function(f){return f.sev==="amber";}).length;
+  $("n-green").textContent = s.findings.filter(function(f){return f.sev==="green";}).length;
+  $("r-exit").textContent = "exit " + s.exitCode;
+  $("r-exit-note").textContent = s.exitNote;
+
+  var box = $("r-findings");
+  box.innerHTML = "";
+  s.findings.forEach(function(f, i){
+    var el = document.createElement("div");
+    el.className = "finding" + (i === 0 ? " open" : "");
+    el.innerHTML =
+      '<button type="button" aria-expanded="' + (i === 0) + '">' +
+        '<span class="sev ' + f.sev + '">' + sevLabel(f.sev) + '</span>' +
+        '<span><h5></h5><div class="where"></div></span>' +
+        '<span class="chev" aria-hidden="true">▾</span>' +
+      '</button>' +
+      '<div class="detail"><div class="d-text"></div>' +
+      '<div class="fix"><b>怎么处理：</b><span class="d-fix"></span></div></div>';
+    el.querySelector("h5").textContent = f.title;
+    el.querySelector(".where").innerHTML = f.where;       /* 仅含演示文案与打码标记 */
+    el.querySelector(".d-text").innerHTML = f.detail;     /* 同上，无用户输入 */
+    el.querySelector(".d-fix").textContent = f.fix;
+    el.querySelector("button").addEventListener("click", function(){
+      var open = el.classList.toggle("open");
+      this.setAttribute("aria-expanded", open);
+    });
+    box.appendChild(el);
+  });
+
+  $("json-pre").textContent = JSON.stringify(buildJSON(s), null, 2);
+  $("json-box").classList.remove("open");
+  $("json-toggle").setAttribute("aria-expanded", "false");
+  $("json-toggle").textContent = "{ } 查看 JSON 报告（演示）";
+  $("json-copy").textContent = "复制 JSON";
+  $("r-result").hidden = false;
+}
+
+function runSample(key){
+  var s = SAMPLES[key];
+  if (!s) return;
+  current = s;
+  document.querySelectorAll(".sample").forEach(function(b){
+    b.setAttribute("aria-pressed", b.getAttribute("data-sample") === key ? "true" : "false");
+  });
+  $("report-empty").hidden = true;
+  $("report-body").hidden = false;
+  $("r-result").hidden = true;
+  $("r-file").textContent = s.file;
+  $("r-meta").textContent = s.meta + " · 只读检查 · 敏感值不回显";
+
+  var reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  var bar = $("scan-bar"), label = $("scan-label");
+  clearInterval(timer);
+  if (reduce){
+    bar.style.width = "100%";
+    label.textContent = "体检完成（演示数据）";
+    renderReport(s);
+    return;
+  }
+  var step = 0;
+  bar.style.width = "4%";
+  label.textContent = SCAN_STEPS[0];
+  timer = setInterval(function(){
+    step++;
+    if (step < SCAN_STEPS.length){
+      bar.style.width = Math.round((step + 1) / SCAN_STEPS.length * 100) + "%";
+      label.textContent = SCAN_STEPS[step];
+    } else {
+      clearInterval(timer);
+      bar.style.width = "100%";
+      label.textContent = "体检完成（演示数据）· 原文件未修改";
+      renderReport(s);
+    }
+  }, 260);
+  $("report").scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "nearest" });
+}
+
+document.querySelectorAll(".sample").forEach(function(b){
+  b.addEventListener("click", function(){ runSample(b.getAttribute("data-sample")); });
+});
+
+$("json-toggle").addEventListener("click", function(){
+  var open = $("json-box").classList.toggle("open");
+  this.setAttribute("aria-expanded", open);
+  this.textContent = open ? "{ } 收起 JSON 报告" : "{ } 查看 JSON 报告（演示）";
+});
+
+$("json-copy").addEventListener("click", function(){
+  var text = $("json-pre").textContent, btn = this;
+  function done(){ btn.textContent = "✓ 已复制"; setTimeout(function(){ btn.textContent = "复制 JSON"; }, 1600); }
+  if (navigator.clipboard && navigator.clipboard.writeText){
+    navigator.clipboard.writeText(text).then(done, function(){ btn.textContent = "复制失败，请长按文本手动复制"; });
+  } else {
+    btn.textContent = "此浏览器不支持一键复制，请长按文本手动复制";
+  }
+});
+
+/* 本地文件：只读文件名与大小，绝不读取内容、绝不上传 */
+function fmtSize(n){
+  if (n < 1024) return n + " B";
+  if (n < 1024 * 1024) return (n / 1024).toFixed(1) + " KB";
+  return (n / 1024 / 1024).toFixed(2) + " MB";
+}
+$("file-input").addEventListener("change", function(){
+  var f = this.files && this.files[0];
+  var box = $("picked");
+  if (!f){ box.className = "picked"; box.innerHTML = ""; return; }
+  var ext = (f.name.split(".").pop() || "").toLowerCase();
+  var office = ["docx","xlsx","pptx","doc","xls","ppt","xlsm","docm","pptm"].indexOf(ext) >= 0;
+  box.innerHTML = "";
+  var lines = [
+    ["文件名", f.name],
+    ["大小", fmtSize(f.size)],
+    ["类型", office ? "Office 文件（." + ext + "）— 正是 sendvet 的体检对象" : "非 Office 扩展名（." + ext + "），sendvet 主要体检 Word / Excel / PPT"]
+  ];
+  lines.forEach(function(pair){
+    var div = document.createElement("div");
+    var b = document.createElement("b"); b.textContent = pair[0] + "：";
+    div.appendChild(b);
+    div.appendChild(document.createTextNode(pair[1]));
+    box.appendChild(div);
+  });
+  var note = document.createElement("div");
+  note.className = "note";
+  note.textContent = "⚠️ 本页没有读取它的内容，也不会上传。真体检请在本机运行：sendvet check \"" + f.name + "\"";
+  box.appendChild(note);
+  box.className = "picked show";
+});
+</script>
+</body>
+</html>

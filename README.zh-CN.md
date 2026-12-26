@@ -1,0 +1,176 @@
+# sendvet
+
+**发送 Office 文件之前，先查清里面还藏着什么。**
+
+`sendvet` 是一个小巧、只读的 Rust 命令行工具，检查 `.docx`、`.xlsx`、
+`.pptx` 文件里你可能并不想分享出去的内容：隐藏 / `veryHidden` 工作表、
+隐藏行列、未接受的修订、批注、隐藏幻灯片、演讲者备注、数据透视缓存
+（PivotCache）、指向本地路径的外部链接、宏、嵌入对象、customXml、
+作者/公司元数据，以及隐藏文字。
+
+它只报告**发现了什么类型、有多少、在哪里**——默认绝不回显敏感值本身
+（不输出批注内容、不输出备注内容、不输出作者姓名、不输出本地路径），
+也绝不修改你的文件。
+
+```console
+$ sendvet check quarterly-report.xlsx
+$ sendvet check proposal.docx --json
+$ sendvet check deck.pptx --fail-on warn
+```
+
+退出码为脚本、CI 和 AI agent 设计：
+
+| 退出码 | 含义 |
+| --- | --- |
+| `0` | 没有达到或超过 `--fail-on` 阈值的发现（默认阈值：`high`） |
+| `1` | 至少一项发现达到或超过阈值——先别发 |
+| `2` | 用法错误或文件不受支持 |
+
+## 为什么不用 mat2 或 Document Inspector？
+
+两者都是好工具，只是解决相邻的问题。
+
+| | mat2 | Microsoft Document Inspector | sendvet |
+| --- | --- | --- | --- |
+| 主要职责 | **清除**多种文件的元数据 | 在 Office 应用内**检查并删除**隐藏数据 | 发送前**体检** Office 文件 |
+| 是否修改文件 | 是——这正是它的目的 | 删除时是 | 从不——严格只读 |
+| 界面 | 命令行 | GUI，一次一个文档 | 命令行，带 `--json` 和退出码 |
+| 范围 | 多种格式的元数据 | Office 隐藏数据与个人信息 | Office 隐藏内容、修订、缓存、链接、宏、嵌入对象、元数据 |
+| 能否做自动化的发送前闸门 | 可以，但会改动文件 | 没有机器可读输出 | 可以——JSON 报告 + `0`/`1`/`2` 退出码 |
+
+简单说：想**删除**东西时用 Document Inspector 或 mat2；想要一个快速、
+可脚本化的**是/否答案**——「这里面有没有我不想发出去的东西？」——然后
+自己决定怎么处理时，用 `sendvet`。`sendvet` 不做清除、不做修复、不重写
+文件，不是杀毒软件，也不检查 PDF。
+
+## 检查项目
+
+| 检查 | 格式 | 默认级别 |
+| --- | --- | --- |
+| `veryHidden` 工作表 | xlsx | critical |
+| 隐藏工作表 | xlsx | high |
+| 隐藏行 / 隐藏列 | xlsx | high |
+| 未接受的修订（插入/删除跟踪） | docx | high |
+| 批注 | docx、xlsx、pptx | high |
+| 隐藏幻灯片 | pptx | high |
+| 演讲者备注 | pptx | high |
+| 数据透视缓存（缓存的源数据） | xlsx | critical |
+| 指向本地路径的外部链接 | docx、xlsx、pptx | critical |
+| 宏工程（`vbaProject`） | docx、xlsx、pptx | critical |
+| 嵌入对象 | docx、xlsx、pptx | critical |
+| customXml 部件 | docx、xlsx、pptx | high |
+| 作者 / 公司元数据 | docx、xlsx、pptx | warn |
+| 隐藏文字 | docx | warn |
+
+级别只是默认的分诊参考，不是对文档的判决：隐藏工作表可能是有意的，
+演讲者备注也可能正是你想分享的。`sendvet` 把它们摆出来，让决定由你
+有意识地做。
+
+## 用法
+
+```console
+sendvet check <file.docx|file.xlsx|file.pptx> [--json] [--fail-on warn|high|critical]
+```
+
+- `--json` —— 输出机器可读的报告，而不是给人看的文本。
+- `--fail-on warn|high|critical` —— 使退出码为 `1` 的最低级别。默认
+  `high`，即 warn 会被报告但不拦截。严格的发送前闸门可用
+  `--fail-on warn`；只拦截最严重问题可用 `--fail-on critical`。
+
+### 示例（真实输出，自带样例）
+
+```console
+$ sendvet check examples/evil-quote.xlsx --lang zh
+sendvet 检查 examples/evil-quote.xlsx（xlsx，7 个部件）
+✗ [critical] EXTERNAL_LOCAL_PATH ×1 — 外部链接指向本地文件路径，可能泄漏你的目录/用户名
+✗ [critical] PIVOT_CACHE ×1 — 含数据透视表缓存记录；即使源表已删，原始行可能仍在文件里
+✗ [critical] VERY_HIDDEN_SHEET ×1 — 含 veryHidden 工作表；界面里看不见，但接收方完全可读
+✗ [high] COMMENTS ×1 — 含批注部件，审阅批注会随文件发出
+✗ [high] HIDDEN_ROWS_COLS ×2 — 1 行、1 列被隐藏，数值仍会随文件发出
+✗ [high] HIDDEN_SHEET ×1 — 含隐藏工作表
+! [warn] METADATA ×1 — 含文档元数据（author），不回显具体值
+结论: do-not-send
+```
+
+注意输出里**没有**批注原文、隐藏表内容、本地路径和作者名。发现项只带类型、数量和位置。（每项下还有修法提示，此处省略。）
+
+### JSON 报告
+
+```console
+$ sendvet check examples/leaky-deck.pptx --json
+```
+
+字段：`tool`、`version`、`file`、`kind`、`parts`、`verdict`（`clean` / `review` / `do-not-send`），`findings[]` 每项含 `severity`、`code`、`count`、`location`、`message`、`message_zh`、`fix`、`fix_zh`。
+
+### 在脚本和 agent 流程中使用
+
+```sh
+if sendvet check report.docx --json > report.sendvet.json; then
+  echo "clear to send"
+else
+  case $? in
+    1) echo "hidden content found — review report.sendvet.json before sending" ;;
+    2) echo "sendvet could not check this file" ;;
+  esac
+fi
+```
+
+驱动 `sendvet` 的 agent skill 在
+[`skills/sendvet/SKILL.md`](skills/sendvet/SKILL.md)。
+
+## 隐私与安全模型
+
+- **只读。** `sendvet` 打开并读取文件，不修改、不清除、不修复、不重新
+  保存，也不发起任何网络请求。
+- **默认不回显。** 报告只包含发现类型、数量和结构性位置——不包含
+  批注/备注/隐藏文字的内容，不包含作者或公司名称，不包含外部链接中
+  发现的本地文件路径。
+- **不是杀毒软件。** 宏发现只表示「存在宏工程」，不表示「该文件是
+  恶意的」。`sendvet` 不做恶意判定。
+- **不是清除工具。** 发现问题后，删除由你决定（例如用 Document
+  Inspector），然后重跑 `sendvet` 确认。
+- **仅支持 Office Open XML。** `.docx`、`.xlsx`、`.pptx`。旧式二进制
+  格式（`.doc`、`.xls`、`.ppt`）、启用宏的格式和 PDF 不受支持，
+  退出码为 `2`。
+
+`sendvet` 检查通过只表示上述检查均未触发，不保证文档不含任何敏感
+信息——可见内容是你的责任，没有检查工具能知道你原本想分享什么。
+
+## 安装
+
+从源码构建（需要 Rust 工具链）：
+
+```console
+$ git clone https://github.com/xiaoyuzhou21/sendvet
+$ cd sendvet
+$ cargo build --release
+$ ./target/release/sendvet check <file>
+```
+
+预编译二进制见 GitHub Releases（Linux x86_64）；crates.io 尚未发布。
+
+- 二进制体积：357,000 字节（约 349 KiB，Linux x86_64 release stripped，2026-12-26 实测）
+- 测试：8 个单元测试全绿（2026-12-26）
+- 性能：本地检查自带样例远低于 1 秒
+
+## 同系列工具
+
+一组小而专、agent 友好的检查工具：
+
+- [pipefit](https://github.com/xiaoyuzhou21/pipefit) —— 给 CLI 的
+  agent 友好程度打分。
+- unpackvet (coming soon) —— 解压前先
+  体检压缩包。
+
+`sendvet` 把同样的思路用在流程的另一端：**发送** Office 文件之前先体检。
+
+## 参与贡献
+
+欢迎 bug 报告、合成测试样本和新检查项——见
+[CONTRIBUTING.md](CONTRIBUTING.md)，其中有 good first issue 清单。
+请勿把真实的机密文档附在 issue 或 PR 里；安全问题报告方式见
+[SECURITY.md](SECURITY.md)。
+
+## 许可证
+
+MIT——见 [LICENSE](LICENSE)。
