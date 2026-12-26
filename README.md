@@ -4,6 +4,12 @@
 
 **Before you send that Office file, check what is still hiding inside it.**
 
+[![CI](https://img.shields.io/github/actions/workflow/status/xiaoyuzhou21/sendvet/ci.yml?branch=main&label=CI)](https://github.com/xiaoyuzhou21/sendvet/actions)
+[![Release](https://img.shields.io/github/v/release/xiaoyuzhou21/sendvet)](https://github.com/xiaoyuzhou21/sendvet/releases)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
+**~350 KiB · read-only, never modifies your file · docx/xlsx/pptx · JSON + exit codes for agents/CI.** Install: grab a [release binary](https://github.com/xiaoyuzhou21/sendvet/releases) (Linux/macOS/Windows), or `git clone https://github.com/xiaoyuzhou21/sendvet && cd sendvet && cargo build --release`
+
 `sendvet` is a small, read-only Rust CLI that inspects `.docx`, `.xlsx`, and
 `.pptx` files for content you might not mean to share: hidden or `veryHidden`
 sheets, hidden rows and columns, unaccepted revisions, comments, hidden
@@ -201,8 +207,12 @@ Part of a small family of single-purpose, agent-friendly checkers:
 
 - [pipefit](https://github.com/xiaoyuzhou21/pipefit) — score how
   agent-friendly a CLI is.
-- unpackvet (coming soon) — vet an archive
-  before extracting it.
+- [unpackvet](https://github.com/xiaoyuzhou21/unpackvet) — vet a ZIP/TAR
+  archive before you extract it: path traversal, zip bombs, GBK filename
+  mojibake.
+- [enclofit](https://github.com/xiaoyuzhou21/enclofit) — parametric
+  electronics enclosure generator: JSON in, single-manifold STL base + lid
+  and an acceptance report out.
 
 `sendvet` applies the same idea at the other end of the workflow: vet an
 Office file before *sending* it.

@@ -4,6 +4,12 @@
 
 **发送 Office 文件之前，先查清里面还藏着什么。**
 
+[![CI](https://img.shields.io/github/actions/workflow/status/xiaoyuzhou21/sendvet/ci.yml?branch=main&label=CI)](https://github.com/xiaoyuzhou21/sendvet/actions)
+[![Release](https://img.shields.io/github/v/release/xiaoyuzhou21/sendvet)](https://github.com/xiaoyuzhou21/sendvet/releases)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
+**约 350 KiB · 只读、绝不修改你的文件 · docx/xlsx/pptx · JSON + 退出码供 agent/CI 做门禁。** 安装：下载 [Release 二进制](https://github.com/xiaoyuzhou21/sendvet/releases)（Linux/macOS/Windows），或 `git clone https://github.com/xiaoyuzhou21/sendvet && cd sendvet && cargo build --release`
+
 `sendvet` 是一个小巧、只读的 Rust 命令行工具，检查 `.docx`、`.xlsx`、
 `.pptx` 文件里你可能并不想分享出去的内容：隐藏 / `veryHidden` 工作表、
 隐藏行列、未接受的修订、批注、隐藏幻灯片、演讲者备注、数据透视缓存
@@ -197,8 +203,10 @@ crates.io 尚未发布。
 
 - [pipefit](https://github.com/xiaoyuzhou21/pipefit) —— 给 CLI 的
   agent 友好程度打分。
-- unpackvet (coming soon) —— 解压前先
-  体检压缩包。
+- [unpackvet](https://github.com/xiaoyuzhou21/unpackvet) —— 解压前先体检
+  ZIP/TAR：路径穿越、解压炸弹、GBK 中文乱码。
+- [enclofit](https://github.com/xiaoyuzhou21/enclofit) —— 参数化电子外壳
+  生成器：JSON 进，单流形 STL 底盒+上盖与验收报告出。
 
 `sendvet` 把同样的思路用在流程的另一端：**发送** Office 文件之前先体检。
 
