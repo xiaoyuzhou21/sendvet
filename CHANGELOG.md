@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-12-27
+
+### Fixed
+
+- Tracked-changes and hidden-text checks now scan every `word/*.xml` part
+  (headers, footers, footnotes, endnotes, glossary), not just
+  `word/document.xml` — deleted text in a header or footnote was previously
+  missed. Tracked moves (`w:moveFrom`/`w:moveTo`) are counted too. Field
+  instructions (`w:instrText`) and hidden-style definitions in
+  `word/styles.xml` are explicitly not counted. Finding `location` for these
+  two checks is now `word/`. 2 new unit tests (15 total).
+
 ## [0.1.1] - 2026-12-27
 
 ### Added

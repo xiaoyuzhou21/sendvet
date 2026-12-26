@@ -563,33 +563,48 @@ fn analyze(names: &[String], parts: &BTreeMap<String, String>) -> Result<Report,
             "发送前处理并删除批注",
         ));
     }
-    if let Some(doc) = parts.get("word/document.xml") {
-        let rev = count_sub(doc, "<w:ins ") + count_sub(doc, "<w:del ");
-        if rev > 0 {
-            f.push(finding(
-                Sev::High,
-                "TRACKED_CHANGES",
-                rev,
-                "word/document.xml",
-                "unaccepted tracked change(s); deleted text may still be recoverable".into(),
-                "含未接受的修订记录，被删文字可能仍可恢复".into(),
-                "accept/reject all changes, then save a clean copy",
-                "接受/拒绝全部修订后另存干净副本",
-            ));
+    // Revisions and hidden text live not only in the body: headers, footers,
+    // footnotes, endnotes and the glossary part carry them too, and Word's
+    // "accept all" in the body view is easy to mistake for the whole file.
+    // styles.xml is excluded: a <w:vanish/> there defines a hidden *style*,
+    // not hidden text. "<w:ins " keeps its trailing space so field
+    // instructions (<w:instrText>) are never miscounted as insertions.
+    let (mut rev, mut vanish) = (0usize, 0usize);
+    for (name, xml) in parts {
+        if !name.starts_with("word/") || !name.ends_with(".xml") || name == "word/styles.xml" {
+            continue;
         }
-        let vanish = count_sub(doc, "<w:vanish");
-        if vanish > 0 {
-            f.push(finding(
-                Sev::Warn,
-                "HIDDEN_TEXT",
-                vanish,
-                "word/document.xml",
-                "hidden-text run(s) present".into(),
-                "含隐藏文字".into(),
-                "remove hidden text or make it visible intentionally",
-                "删除隐藏文字，或确认有意保留",
-            ));
-        }
+        rev += count_sub(xml, "<w:ins ")
+            + count_sub(xml, "<w:ins>")
+            + count_sub(xml, "<w:del ")
+            + count_sub(xml, "<w:del>")
+            + count_sub(xml, "<w:moveFrom ")
+            + count_sub(xml, "<w:moveTo ");
+        vanish += count_sub(xml, "<w:vanish");
+    }
+    if rev > 0 {
+        f.push(finding(
+            Sev::High,
+            "TRACKED_CHANGES",
+            rev,
+            "word/",
+            "unaccepted tracked change(s) in body, headers/footers, or notes; deleted text may still be recoverable".into(),
+            "正文、页眉页脚或脚注/尾注中含未接受的修订记录，被删文字可能仍可恢复".into(),
+            "accept/reject all changes (including headers and footnotes), then save a clean copy",
+            "接受/拒绝全部修订（包括页眉与脚注）后另存干净副本",
+        ));
+    }
+    if vanish > 0 {
+        f.push(finding(
+            Sev::Warn,
+            "HIDDEN_TEXT",
+            vanish,
+            "word/",
+            "hidden-text run(s) present in body, headers/footers, or notes".into(),
+            "正文、页眉页脚或脚注/尾注中含隐藏文字".into(),
+            "remove hidden text or make it visible intentionally",
+            "删除隐藏文字，或确认有意保留",
+        ));
     }
 
     // PowerPoint
@@ -808,7 +823,7 @@ USAGE:
 Checks (read-only, sensitive values are never echoed):
   veryHidden/hidden sheets, hidden rows/columns, defined names pointing at
   hidden sheets, external data connections (embedded passwords, local paths),
-  tracked changes, comments, hidden slides, speaker notes, PivotTable cache,
+  tracked changes (body, headers/footers, footnotes), comments, hidden slides, speaker notes, PivotTable cache,
   external links (local paths), macros, embedded objects, custom XML, metadata.
 
 Exit codes: 0 = nothing at/above --fail-on (default high), 1 = findings block sending,
@@ -986,6 +1001,52 @@ mod tests {
             .iter()
             .any(|x| x.code == "TRACKED_CHANGES" && x.count == 2));
         assert!(r.findings.iter().any(|x| x.code == "COMMENTS"));
+    }
+
+    #[test]
+    fn revisions_in_headers_and_footnotes_counted() {
+        // Deleted text in a header or footnote is just as recoverable as in
+        // the body; checking document.xml alone missed it.
+        let (n, p) = parts(&[
+            ("word/document.xml", "<w:document><w:body/></w:document>"),
+            (
+                "word/header1.xml",
+                "<w:hdr><w:del w:id=\"1\"><w:r><w:delText>old price</w:delText></w:r></w:del></w:hdr>",
+            ),
+            (
+                "word/footnotes.xml",
+                "<w:footnotes><w:ins w:id=\"2\"/><w:moveFrom w:id=\"3\"/></w:footnotes>",
+            ),
+            ("word/footer1.xml", "<w:ftr><w:rPr><w:vanish/></w:rPr></w:ftr>"),
+        ]);
+        let r = analyze(&n, &p).unwrap();
+        let x = r
+            .findings
+            .iter()
+            .find(|x| x.code == "TRACKED_CHANGES")
+            .unwrap();
+        assert_eq!(x.count, 3);
+        assert!(!x.en.contains("old price"));
+        assert!(r.findings.iter().any(|x| x.code == "HIDDEN_TEXT"));
+    }
+
+    #[test]
+    fn field_instructions_and_hidden_style_not_revisions() {
+        // <w:instrText> is a field instruction, not a tracked insertion;
+        // <w:vanish/> in styles.xml defines a style, not hidden text.
+        let (n, p) = parts(&[
+            (
+                "word/document.xml",
+                "<w:document><w:instrText> PAGE </w:instrText></w:document>",
+            ),
+            (
+                "word/styles.xml",
+                "<w:styles><w:style><w:rPr><w:vanish/></w:rPr></w:style></w:styles>",
+            ),
+        ]);
+        let r = analyze(&n, &p).unwrap();
+        assert!(!r.findings.iter().any(|x| x.code == "TRACKED_CHANGES"));
+        assert!(!r.findings.iter().any(|x| x.code == "HIDDEN_TEXT"));
     }
 
     #[test]
