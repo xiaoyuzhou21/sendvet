@@ -23,6 +23,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   unsupported file), for scripts, CI, and AI agents.
 - Agent skill at `skills/sendvet/SKILL.md`.
 - English and Simplified Chinese READMEs.
+- Multi-platform release workflow (Linux x86_64/arm64, macOS arm64/x86_64,
+  Windows x86_64), each built and smoke-tested on a native runner; v0.1.0
+  assets backfilled without a version bump, with `SHA256SUMS.txt` covering
+  all downloadable assets.
 
 ## [0.1.0] - 2026-12-26
 

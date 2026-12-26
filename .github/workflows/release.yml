@@ -1,0 +1,253 @@
+name: Release
+
+# Tag push (v*) builds and publishes that tag. workflow_dispatch can be run
+# from main to (re)build and attach assets to an already-existing tag
+# (e.g. backfilling multi-platform assets onto v0.1.0) without a version bump.
+# The build always checks out the tag itself, so binaries match tagged source.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing release tag to build assets for (e.g. v0.1.0)"
+        required: true
+        default: "v0.1.0"
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: build (${{ matrix.label }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: linux-x86_64
+            os: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+            bin: sendvet
+          - label: linux-arm64
+            os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+            bin: sendvet
+          - label: macos-arm64
+            os: macos-15
+            target: aarch64-apple-darwin
+            bin: sendvet
+          - label: macos-x86_64
+            os: macos-15-intel
+            target: x86_64-apple-darwin
+            bin: sendvet
+          - label: windows-x86_64
+            os: windows-latest
+            target: x86_64-pc-windows-msvc
+            bin: sendvet.exe
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
+      LABEL: ${{ matrix.label }}
+      TARGET: ${{ matrix.target }}
+      BIN: ${{ matrix.bin }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref_name }}
+      - name: Validate tag matches Cargo.toml version
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(grep -m1 '^version = ' Cargo.toml | sed -E 's/version = "(.*)"/\1/')"
+          echo "tag=$TAG cargo_version=$version"
+          test "$TAG" = "v$version"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - name: Test (${{ matrix.label }})
+        shell: bash
+        run: cargo test --locked --target "$TARGET"
+      - name: Build release (${{ matrix.label }})
+        shell: bash
+        run: cargo build --release --locked --target "$TARGET"
+      - name: Smoke (${{ matrix.label }})
+        shell: bash
+        run: |
+          set -euo pipefail
+          bin="target/$TARGET/release/$BIN"
+          "$bin" --version
+          test "$("$bin" --version)" = "sendvet ${TAG#v}"
+          "$bin" --help
+          "$bin" check examples/clean.xlsx
+          set +e
+          "$bin" check examples/evil-quote.xlsx --json > evil-report.json
+          evil_code=$?
+          set -e
+          cat evil-report.json
+          echo "evil-quote exit code: $evil_code (expected 1)"
+          test "$evil_code" -eq 1
+          grep -q '"verdict": "do-not-send"' evil-report.json
+      - name: Stage package
+        shell: bash
+        run: |
+          set -euo pipefail
+          stage="sendvet-$TAG-$LABEL"
+          mkdir -p dist "$stage"
+          cp "target/$TARGET/release/$BIN" "$stage/"
+          cp LICENSE "$stage/"
+          ls -la "$stage"
+      - name: Archive (tar.gz)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          tar -czf "dist/sendvet-$TAG-$LABEL.tar.gz" "sendvet-$TAG-$LABEL"
+          tar -tzf "dist/sendvet-$TAG-$LABEL.tar.gz"
+          ls -la dist
+      - name: Archive (zip)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          Compress-Archive -Path "sendvet-$env:TAG-$env:LABEL" -DestinationPath "dist/sendvet-$env:TAG-$env:LABEL.zip" -Force
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $zip = [System.IO.Compression.ZipFile]::OpenRead((Resolve-Path "dist/sendvet-$env:TAG-$env:LABEL.zip"))
+          $zip.Entries | ForEach-Object { $_.FullName }
+          $zip.Dispose()
+          Get-ChildItem dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.label }}
+          path: dist/*
+          if-no-files-found: error
+
+  publish:
+    name: publish release assets
+    needs: build
+    runs-on: ubuntu-24.04
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref_name }}
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Assemble, checksum, upload and verify
+        shell: bash
+        run: |
+          set -euo pipefail
+          ls -la dist
+          archives=(
+            "sendvet-$TAG-linux-x86_64.tar.gz"
+            "sendvet-$TAG-linux-arm64.tar.gz"
+            "sendvet-$TAG-macos-arm64.tar.gz"
+            "sendvet-$TAG-macos-x86_64.tar.gz"
+            "sendvet-$TAG-windows-x86_64.zip"
+          )
+          for archive in "${archives[@]}"; do
+            test -s "dist/$archive"
+          done
+
+          release_exists=0
+          demo_exists=0
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            release_exists=1
+            if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets \
+                 --jq '.assets[].name' | grep -qx 'sendvet-demo.html'; then
+              demo_exists=1
+              # Preserve the already-published demo page byte-for-byte.
+              gh release download "$TAG" --repo "$GITHUB_REPOSITORY" \
+                --pattern 'sendvet-demo.html' --dir dist --clobber
+            fi
+          fi
+          if [ "$demo_exists" -eq 0 ]; then
+            cp demo/index.html dist/sendvet-demo.html
+          fi
+          test -s dist/sendvet-demo.html
+
+          # SHA256SUMS.txt covers every downloadable asset except itself.
+          (
+            cd dist
+            sha256sum "${archives[@]}" sendvet-demo.html > SHA256SUMS.txt
+            cat SHA256SUMS.txt
+            sha256sum -c SHA256SUMS.txt
+          )
+
+          cat > release-notes.md <<'EOF'
+          Read-only pre-send leak check for docx/xlsx/pptx: veryHidden/hidden sheets, hidden rows/columns, tracked changes, comments, hidden slides, speaker notes, PivotTable cache, external links to local paths, macros, embedded objects, custom XML, metadata. Sensitive values are never echoed. JSON + exit codes for AI agents.
+
+          ## Downloads
+
+          | Platform | Asset |
+          | --- | --- |
+          | Linux x86_64 | `sendvet-__TAG__-linux-x86_64.tar.gz` |
+          | Linux arm64 | `sendvet-__TAG__-linux-arm64.tar.gz` |
+          | macOS arm64 (Apple Silicon) | `sendvet-__TAG__-macos-arm64.tar.gz` |
+          | macOS x86_64 (Intel) | `sendvet-__TAG__-macos-x86_64.tar.gz` |
+          | Windows x86_64 | `sendvet-__TAG__-windows-x86_64.zip` (contains `sendvet.exe`) |
+          | Offline demo page | `sendvet-demo.html` |
+          | Checksums | `SHA256SUMS.txt` (covers all assets above) |
+
+          Each archive contains the `sendvet` binary (`sendvet.exe` on Windows) and the MIT `LICENSE`. Every platform build ran the unit tests plus a smoke check (`--version`, `--help`, clean example exits 0, leaky example exits 1) on a native runner for that platform before packaging.
+
+          Verify downloads with `sha256sum -c SHA256SUMS.txt` (macOS: `shasum -a 256 -c SHA256SUMS.txt`) in the folder containing the downloaded assets.
+
+          Binaries are not code-signed: macOS may quarantine the download (clear it with `xattr -d com.apple.quarantine ./sendvet` if Gatekeeper blocks it) and Windows SmartScreen may warn on first run.
+
+          Not an antivirus, not a cleaner, PDF not checked. crates.io: not yet published; building from source with `cargo build --release` also works.
+          EOF
+          sed -i "s/__TAG__/$TAG/g" release-notes.md
+          cat release-notes.md
+
+          upload_files=()
+          for archive in "${archives[@]}"; do
+            upload_files+=("dist/$archive")
+          done
+          upload_files+=("dist/SHA256SUMS.txt")
+
+          if [ "$release_exists" -eq 1 ]; then
+            gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber "${upload_files[@]}"
+            if [ "$demo_exists" -eq 0 ]; then
+              gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" dist/sendvet-demo.html
+            fi
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" \
+              --title "sendvet $TAG — before you send that Office file" \
+              --notes-file release-notes.md
+            # The pre-multiplatform raw Linux binary is superseded by the
+            # linux-x86_64 tarball; remove it so downloads stay unambiguous.
+            legacy_id="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" \
+              --jq '.assets[] | select(.name == "sendvet-linux-x86_64") | .id')"
+            if [ -n "$legacy_id" ]; then
+              gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/assets/$legacy_id"
+              echo "Removed superseded legacy asset sendvet-linux-x86_64"
+            fi
+          else
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag \
+              --title "sendvet $TAG — before you send that Office file" \
+              --notes-file release-notes.md \
+              "${upload_files[@]}" dist/sendvet-demo.html
+          fi
+
+          # Final verification against what GitHub actually serves now:
+          # every asset except SHA256SUMS.txt must be listed in it and match.
+          rm -rf verify && mkdir verify
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir verify --clobber
+          (
+            cd verify
+            ls -la
+            sha256sum -c SHA256SUMS.txt
+            ls | grep -vx 'SHA256SUMS.txt' | sort > /tmp/actual-assets.txt
+            awk '{print $2}' SHA256SUMS.txt | sort > /tmp/listed-assets.txt
+            diff /tmp/listed-assets.txt /tmp/actual-assets.txt
+            echo "All release assets verified against SHA256SUMS.txt"
+          )
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY"

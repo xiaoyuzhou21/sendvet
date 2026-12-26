@@ -158,7 +158,29 @@ your responsibility, and no checker can know what you meant to share.
 
 ## Install
 
-Build from source (requires a Rust toolchain):
+Prebuilt binaries for v0.1.0 are on
+[GitHub Releases](https://github.com/xiaoyuzhou21/sendvet/releases/tag/v0.1.0):
+
+| Platform | Download |
+| --- | --- |
+| Linux x86_64 | [sendvet-v0.1.0-linux-x86_64.tar.gz](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.0/sendvet-v0.1.0-linux-x86_64.tar.gz) |
+| Linux arm64 | [sendvet-v0.1.0-linux-arm64.tar.gz](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.0/sendvet-v0.1.0-linux-arm64.tar.gz) |
+| macOS arm64 (Apple Silicon) | [sendvet-v0.1.0-macos-arm64.tar.gz](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.0/sendvet-v0.1.0-macos-arm64.tar.gz) |
+| macOS x86_64 (Intel) | [sendvet-v0.1.0-macos-x86_64.tar.gz](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.0/sendvet-v0.1.0-macos-x86_64.tar.gz) |
+| Windows x86_64 | [sendvet-v0.1.0-windows-x86_64.zip](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.0/sendvet-v0.1.0-windows-x86_64.zip) (contains `sendvet.exe`) |
+| Offline demo page | [sendvet-demo.html](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.0/sendvet-demo.html) |
+| Checksums | [SHA256SUMS.txt](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.0/SHA256SUMS.txt) (covers all assets above) |
+
+Each archive contains the `sendvet` binary (`sendvet.exe` on Windows) and the
+MIT `LICENSE`. On Linux/macOS: `tar -xzf sendvet-v0.1.0-<platform>.tar.gz`,
+then run `./sendvet-v0.1.0-<platform>/sendvet check <file>`. On Windows, unzip
+and run `sendvet.exe check <file>`. Verify downloads with
+`sha256sum -c SHA256SUMS.txt` (macOS: `shasum -a 256 -c SHA256SUMS.txt`).
+Binaries are not code-signed: macOS may quarantine the download (clear it
+with `xattr -d com.apple.quarantine ./sendvet` if Gatekeeper blocks it) and
+Windows SmartScreen may warn on first run.
+
+Or build from source (requires a Rust toolchain):
 
 ```console
 $ git clone https://github.com/xiaoyuzhou21/sendvet
@@ -167,10 +189,10 @@ $ cargo build --release
 $ ./target/release/sendvet check <file>
 ```
 
-Prebuilt binary: see GitHub Releases (Linux x86_64). crates.io: not yet published.
+crates.io: not yet published.
 
-- Binary size: 357,000 bytes (~349 KiB, Linux x86_64 release, stripped; measured 2026-12-26)
-- Tests: 8 unit tests, all passing (2026-12-26)
+- Binary size: roughly 350 KiB (stripped release build; 357,000 bytes measured for Linux x86_64 on 2026-12-26)
+- Tests: 8 unit tests, all passing (2026-12-26); each release platform also runs them plus a smoke check on a native runner
 - Performance: checks the bundled examples in well under a second locally
 
 ## Related tools
