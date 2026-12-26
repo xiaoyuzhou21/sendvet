@@ -64,6 +64,9 @@ $ sendvet check deck.pptx --fail-on warn
 | 演讲者备注 | pptx | high |
 | 数据透视缓存（缓存的源数据） | xlsx | critical |
 | 指向本地路径的外部链接 | docx、xlsx、pptx | critical |
+| 外部数据连接（`connections.xml`）；内嵌密码/本地路径 | xlsx | high / critical |
+| 指向隐藏工作表的定义名称 | xlsx | high |
+| 隐藏的定义名称 | xlsx | warn |
 | 宏工程（`vbaProject`） | docx、xlsx、pptx | critical |
 | 嵌入对象 | docx、xlsx、pptx | critical |
 | customXml 部件 | docx、xlsx、pptx | high |
@@ -112,7 +115,7 @@ $ sendvet check examples/leaky-deck.pptx --json
 
 ```json
 {
-  "tool": "sendvet", "version": "0.1.0",
+  "tool": "sendvet", "version": "0.1.1",
   "file": "examples/leaky-deck.pptx", "kind": "pptx", "parts": 6, "verdict": "do-not-send",
   "findings": [
     {"severity": "high", "code": "HIDDEN_SLIDE", "count": 1, "location": "ppt/slides/", "message": "hidden slide(s) present", "message_zh": "含隐藏幻灯片", "fix": "delete hidden slides you do not intend to share", "fix_zh": "删除不打算分享的隐藏幻灯片"},
@@ -160,22 +163,22 @@ fi
 
 ## 安装
 
-v0.1.0 预编译二进制在
-[GitHub Releases](https://github.com/xiaoyuzhou21/sendvet/releases/tag/v0.1.0)：
+v0.1.1 预编译二进制在
+[GitHub Releases](https://github.com/xiaoyuzhou21/sendvet/releases/tag/v0.1.1)：
 
 | 平台 | 下载 |
 | --- | --- |
-| Linux x86_64 | [sendvet-v0.1.0-linux-x86_64.tar.gz](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.0/sendvet-v0.1.0-linux-x86_64.tar.gz) |
-| Linux arm64 | [sendvet-v0.1.0-linux-arm64.tar.gz](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.0/sendvet-v0.1.0-linux-arm64.tar.gz) |
-| macOS arm64（Apple Silicon） | [sendvet-v0.1.0-macos-arm64.tar.gz](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.0/sendvet-v0.1.0-macos-arm64.tar.gz) |
-| macOS x86_64（Intel） | [sendvet-v0.1.0-macos-x86_64.tar.gz](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.0/sendvet-v0.1.0-macos-x86_64.tar.gz) |
-| Windows x86_64 | [sendvet-v0.1.0-windows-x86_64.zip](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.0/sendvet-v0.1.0-windows-x86_64.zip)（含 `sendvet.exe`） |
-| 离线演示页 | [sendvet-demo.html](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.0/sendvet-demo.html) |
-| 校验和 | [SHA256SUMS.txt](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.0/SHA256SUMS.txt)（覆盖以上全部资产） |
+| Linux x86_64 | [sendvet-v0.1.1-linux-x86_64.tar.gz](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.1/sendvet-v0.1.1-linux-x86_64.tar.gz) |
+| Linux arm64 | [sendvet-v0.1.1-linux-arm64.tar.gz](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.1/sendvet-v0.1.1-linux-arm64.tar.gz) |
+| macOS arm64（Apple Silicon） | [sendvet-v0.1.1-macos-arm64.tar.gz](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.1/sendvet-v0.1.1-macos-arm64.tar.gz) |
+| macOS x86_64（Intel） | [sendvet-v0.1.1-macos-x86_64.tar.gz](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.1/sendvet-v0.1.1-macos-x86_64.tar.gz) |
+| Windows x86_64 | [sendvet-v0.1.1-windows-x86_64.zip](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.1/sendvet-v0.1.1-windows-x86_64.zip)（含 `sendvet.exe`） |
+| 离线演示页 | [sendvet-demo.html](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.1/sendvet-demo.html) |
+| 校验和 | [SHA256SUMS.txt](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.1/SHA256SUMS.txt)（覆盖以上全部资产） |
 
 每个压缩包含 `sendvet` 二进制（Windows 为 `sendvet.exe`）和 MIT
-`LICENSE`。Linux/macOS：`tar -xzf sendvet-v0.1.0-<平台>.tar.gz` 后运行
-`./sendvet-v0.1.0-<平台>/sendvet check <文件>`；Windows 解压后运行
+`LICENSE`。Linux/macOS：`tar -xzf sendvet-v0.1.1-<平台>.tar.gz` 后运行
+`./sendvet-v0.1.1-<平台>/sendvet check <文件>`；Windows 解压后运行
 `sendvet.exe check <文件>`。下载校验：
 `sha256sum -c SHA256SUMS.txt`（macOS 用 `shasum -a 256 -c SHA256SUMS.txt`）。
 二进制未做代码签名：macOS 可能隔离下载文件（被 Gatekeeper 拦时用
@@ -194,7 +197,7 @@ $ ./target/release/sendvet check <file>
 crates.io 尚未发布。
 
 - 二进制体积：约 350 KiB（release stripped；Linux x86_64 357,000 字节，2026-12-26 实测）
-- 测试：8 个单元测试全绿（2026-12-26）；每个发布平台还会在原生 runner 上跑测试加冒烟检查
+- 测试：13 个单元测试全绿（2026-12-27）；每个发布平台还会在原生 runner 上跑测试加冒烟检查
 - 性能：本地检查自带样例远低于 1 秒
 
 ## 同系列工具

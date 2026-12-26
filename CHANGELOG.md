@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-27
+
+### Added
+
+- External data connection check (`xl/connections.xml`): plain connections
+  are `high`; a connection string that appears to embed a password, or one
+  pointing at a local file path, is `critical`. Values are never echoed.
+  (Closes #2.)
+- Defined-name checks: names pointing at hidden/`veryHidden` sheets are
+  `high`; hidden defined names are `warn`. Sheet and defined names are
+  never echoed. (Closes #1.)
+- 5 new unit tests (13 total), including canary tests proving connection
+  passwords, server/database names, and sheet names never reach the report.
+
+## [0.1.0] - 2026-12-26
+
+Initial release. Linux x86_64 binary 357,000 bytes (stripped); 8 unit tests passing.
+
 ### Added
 
 - `sendvet check <file.docx|file.xlsx|file.pptx>` — read-only pre-send leak
@@ -28,6 +46,3 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   assets backfilled without a version bump, with `SHA256SUMS.txt` covering
   all downloadable assets.
 
-## [0.1.0] - 2026-12-26
-
-Initial release. Linux x86_64 binary 357,000 bytes (stripped); 8 unit tests passing.

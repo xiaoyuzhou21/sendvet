@@ -203,6 +203,14 @@ fn attr_values<'a>(xml: &'a str, attr: &str) -> Vec<&'a str> {
     out
 }
 
+fn xml_unescape(s: &str) -> String {
+    s.replace("&quot;", "\"")
+        .replace("&apos;", "'")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&amp;", "&")
+}
+
 fn element_nonempty(xml: &str, tag: &str) -> bool {
     // <tag ...>value</tag> with non-whitespace value; value itself is never returned.
     if let Some(i) = xml.find(&format!("<{tag}")) {
@@ -358,6 +366,57 @@ fn analyze(names: &[String], parts: &BTreeMap<String, String>) -> Result<Report,
         ));
     }
 
+    // External data connections (xl/connections.xml): database / web / text
+    // queries. Connection strings can carry server, database and file names —
+    // and sometimes credentials. Classify only; never echo any value.
+    if let Some(conn) = parts.get("xl/connections.xml") {
+        let (mut cred, mut local, mut plain) = (0usize, 0usize, 0usize);
+        for chunk in conn.split("<connection").skip(1) {
+            // Skip the <connections> container element itself.
+            if chunk.starts_with('s') {
+                continue;
+            }
+            let c = chunk.to_ascii_lowercase();
+            let has_cred = c.contains("password=")
+                || c.contains("password =")
+                || c.contains("pwd=")
+                || c.contains("pwd =");
+            let has_local = c.contains("file:")
+                || c.contains(":\\")
+                || c.contains("/users/")
+                || c.contains("/home/")
+                || c.contains("\\\\");
+            if has_cred {
+                cred += 1;
+            } else if has_local {
+                local += 1;
+            } else {
+                plain += 1;
+            }
+        }
+        if cred > 0 {
+            f.push(finding(Sev::Critical, "DATA_CONNECTION_CREDENTIAL", cred, "xl/connections.xml",
+                "external data connection(s) whose connection string appears to embed a password; the credential travels with the file".into(),
+                "外部数据连接的连接串疑似内嵌密码，凭据会随文件发出".into(),
+                "remove the connection (Data > Queries & Connections) and rotate the exposed password",
+                "删除该连接（数据 > 查询和连接），并更换已暴露的密码"));
+        }
+        if local > 0 {
+            f.push(finding(Sev::Critical, "DATA_CONNECTION_LOCAL_PATH", local, "xl/connections.xml",
+                "external data connection(s) point at a local file path; your folder/user name can leak".into(),
+                "外部数据连接指向本地文件路径，可能泄漏你的目录/用户名".into(),
+                "remove the connection or repoint it at a shareable source before sending",
+                "发送前删除该连接，或改指向可分享的数据源"));
+        }
+        if plain > 0 {
+            f.push(finding(Sev::High, "DATA_CONNECTION", plain, "xl/connections.xml",
+                "external data connection(s) present (database/web/text query); server and database names travel, and recipients may be prompted to refresh".into(),
+                "含外部数据连接（数据库/网页/文本查询）；服务器与数据库名会随文件发出，接收方可能被提示刷新".into(),
+                "remove connections you do not intend to share, keeping values only",
+                "删除不打算分享的连接，只保留数值"));
+        }
+    }
+
     // Excel sheets / rows / cols
     if let Some(wb) = parts.get("xl/workbook.xml") {
         let very = count_sub(wb, "state=\"veryHidden\"");
@@ -385,6 +444,83 @@ fn analyze(names: &[String], parts: &BTreeMap<String, String>) -> Result<Report,
                 "含隐藏工作表".into(),
                 "delete or unhide intentionally before sending",
                 "发送前删除，或确认有意保留",
+            ));
+        }
+
+        // Defined names that point at hidden sheets keep hidden data reachable
+        // (and reveal it exists) even though the sheet tab is invisible.
+        // Sheet/defined names themselves are never echoed.
+        let mut hidden_sheet_names: Vec<String> = Vec::new();
+        for chunk in wb.split("<sheet ").skip(1) {
+            let head = &chunk[..chunk.find('>').unwrap_or(chunk.len().min(300))];
+            if head.contains("state=\"hidden\"") || head.contains("state=\"veryHidden\"") {
+                if let Some(name) = attr_values(head, "name").first() {
+                    hidden_sheet_names.push(xml_unescape(name).to_ascii_lowercase());
+                }
+            }
+        }
+        let (mut dn_hidden_ref, mut dn_hidden) = (0usize, 0usize);
+        for chunk in wb.split("<definedName").skip(1) {
+            // Skip the <definedNames> container element itself.
+            if chunk.starts_with('s') {
+                continue;
+            }
+            let Some(gt) = chunk.find('>') else { continue };
+            let head = &chunk[..gt];
+            if head.contains("hidden=\"1\"") || head.contains("hidden=\"true\"") {
+                dn_hidden += 1;
+            }
+            if hidden_sheet_names.is_empty() {
+                continue;
+            }
+            let body_end = chunk.find("</definedName>").unwrap_or(chunk.len());
+            let body = xml_unescape(&chunk[gt + 1..body_end]).to_ascii_lowercase();
+            let points_hidden = hidden_sheet_names.iter().any(|name| {
+                let quoted = format!("'{}'", name.replace('\'', "''"));
+                if body.contains(&format!("{quoted}!"))
+                    || body.contains(&format!("{quoted}:"))
+                    || body.contains(&format!(":{quoted}!"))
+                {
+                    return true;
+                }
+                // Unquoted Name! reference, but not as the tail of a longer
+                // sheet name (hidden "Data" must not match "MyData!A1").
+                let needle = format!("{name}!");
+                let mut rest = body.as_str();
+                while let Some(i) = rest.find(&needle) {
+                    let before_ok = rest[..i]
+                        .chars()
+                        .next_back()
+                        .is_none_or(|c| !(c.is_alphanumeric() || c == '_' || c == '.'));
+                    if before_ok {
+                        return true;
+                    }
+                    rest = &rest[i + needle.len()..];
+                }
+                false
+            });
+            if points_hidden {
+                dn_hidden_ref += 1;
+            }
+        }
+        if dn_hidden_ref > 0 {
+            f.push(finding(Sev::High, "DEFINED_NAME_HIDDEN_SHEET", dn_hidden_ref, "xl/workbook.xml",
+                "defined name(s) point at hidden worksheet(s); hidden data stays reachable by name".into(),
+                "有定义名称指向隐藏工作表，隐藏数据仍可按名称取到".into(),
+                "delete defined names for sheets you do not intend to share (Formulas > Name Manager)",
+                "删除不打算分享的工作表对应的定义名称（公式 > 名称管理器）"));
+        }
+        if dn_hidden > 0 {
+            f.push(finding(
+                Sev::Warn,
+                "HIDDEN_DEFINED_NAME",
+                dn_hidden,
+                "xl/workbook.xml",
+                "hidden defined name(s) present; they do not show in Name Manager by default"
+                    .into(),
+                "含隐藏的定义名称，默认不在名称管理器中显示".into(),
+                "review hidden defined names before sending",
+                "发送前检查隐藏的定义名称",
             ));
         }
     }
@@ -670,9 +806,10 @@ USAGE:
   sendvet --version
 
 Checks (read-only, sensitive values are never echoed):
-  veryHidden/hidden sheets, hidden rows/columns, tracked changes, comments,
-  hidden slides, speaker notes, PivotTable cache, external links (local paths),
-  macros, embedded objects, custom XML, document metadata.
+  veryHidden/hidden sheets, hidden rows/columns, defined names pointing at
+  hidden sheets, external data connections (embedded passwords, local paths),
+  tracked changes, comments, hidden slides, speaker notes, PivotTable cache,
+  external links (local paths), macros, embedded objects, custom XML, metadata.
 
 Exit codes: 0 = nothing at/above --fail-on (default high), 1 = findings block sending,
 2 = usage error or unsupported file. PDF and legacy .doc/.xls/.ppt are not checked.
@@ -893,6 +1030,81 @@ mod tests {
         let r = analyze(&n, &p).unwrap();
         let x = r.findings.iter().find(|x| x.code == "METADATA").unwrap();
         assert!(!x.en.contains("Real Name"));
+    }
+
+    #[test]
+    fn data_connection_credential_not_echoed() {
+        let (n, p) = parts(&[
+            ("xl/workbook.xml", "<workbook/>"),
+            ("xl/connections.xml", "<connections><connection id=\"1\" name=\"q\"><dbPr connection=\"Server=db01;Database=payroll;Password=hunter2\"/></connection></connections>"),
+        ]);
+        let r = analyze(&n, &p).unwrap();
+        let x = r
+            .findings
+            .iter()
+            .find(|x| x.code == "DATA_CONNECTION_CREDENTIAL")
+            .unwrap();
+        assert_eq!(x.sev, Sev::Critical);
+        assert!(!x.en.contains("hunter2") && !x.en.contains("payroll"));
+    }
+
+    #[test]
+    fn data_connection_plain_and_local() {
+        let (n, p) = parts(&[
+            ("xl/workbook.xml", "<workbook/>"),
+            ("xl/connections.xml", "<connections><connection id=\"1\"><webPr url=\"https://example.com/feed\"/></connection><connection id=\"2\"><textPr sourceFile=\"C:\\Users\\someone\\data.csv\"/></connection></connections>"),
+        ]);
+        let r = analyze(&n, &p).unwrap();
+        assert!(r.findings.iter().any(|x| x.code == "DATA_CONNECTION"));
+        let local = r
+            .findings
+            .iter()
+            .find(|x| x.code == "DATA_CONNECTION_LOCAL_PATH")
+            .unwrap();
+        assert!(!local.en.contains("someone"));
+    }
+
+    #[test]
+    fn defined_name_pointing_at_hidden_sheet() {
+        let (n, p) = parts(&[(
+            "xl/workbook.xml",
+            "<workbook><sheets><sheet name=\"Quote\" sheetId=\"1\"/><sheet name=\"Cost Data\" sheetId=\"2\" state=\"veryHidden\"/></sheets><definedNames><definedName name=\"Margin\">'Cost Data'!$A$1</definedName><definedName name=\"Total\">Quote!$B$2</definedName></definedNames></workbook>",
+        )]);
+        let r = analyze(&n, &p).unwrap();
+        let x = r
+            .findings
+            .iter()
+            .find(|x| x.code == "DEFINED_NAME_HIDDEN_SHEET")
+            .unwrap();
+        assert_eq!(x.count, 1);
+        assert!(!x.en.contains("Cost Data") && !x.en.contains("Margin"));
+    }
+
+    #[test]
+    fn defined_name_suffix_is_not_a_match() {
+        // Hidden "Data" must not match a reference to visible "MyData".
+        let (n, p) = parts(&[(
+            "xl/workbook.xml",
+            "<workbook><sheets><sheet name=\"MyData\" sheetId=\"1\"/><sheet name=\"Data\" sheetId=\"2\" state=\"hidden\"/></sheets><definedNames><definedName name=\"X\">MyData!$A$1</definedName></definedNames></workbook>",
+        )]);
+        let r = analyze(&n, &p).unwrap();
+        assert!(!r
+            .findings
+            .iter()
+            .any(|x| x.code == "DEFINED_NAME_HIDDEN_SHEET"));
+    }
+
+    #[test]
+    fn hidden_defined_name_warns() {
+        let (n, p) = parts(&[(
+            "xl/workbook.xml",
+            "<workbook><sheets><sheet name=\"S\" sheetId=\"1\"/></sheets><definedNames><definedName name=\"Secret\" hidden=\"1\">S!$A$1</definedName></definedNames></workbook>",
+        )]);
+        let r = analyze(&n, &p).unwrap();
+        assert!(r
+            .findings
+            .iter()
+            .any(|x| x.code == "HIDDEN_DEFINED_NAME" && x.sev == Sev::Warn));
     }
 
     #[test]
