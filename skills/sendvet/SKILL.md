@@ -75,8 +75,9 @@ model (`xl/model/`, Power Pivot), query tables (`xl/queryTables/`),
 cropped images (`a:srcRect`, full original still in the file),
 alternative text (`descr` on pictures/shapes), data-validation input
 messages/error alerts, hidden sheet names in metadata (`TitlesOfParts`),
-embedded-image EXIF/XMP metadata (incl. GPS location), hidden shapes,
-hyperlink tooltips/screen tips, external-link cached values,
+embedded-image EXIF/XMP or comment/text-chunk metadata (incl. GPS
+location), hidden shapes, hyperlink tooltips/screen tips,
+external-link cached values,
 author/company metadata, and hidden text.
 Default severities: `veryHidden` sheets, pivot caches, data models, macros, embedded
 objects, ActiveX controls, local-path external links, and data connections with embedded
@@ -94,9 +95,9 @@ custom document properties, comment-author identities, slicer/timeline
 caches, document variables, printer settings, digital signatures,
 PowerPoint custom tags, chart data caches, embedded fonts, custom UI
 parts, file-sharing identity, Office add-ins, protection password
-hashes, a non-local workbook absolute path, embedded-image EXIF/XMP
-metadata, hyperlink tooltips/screen tips, external-link cached values,
-and author/company metadata are `warn`.
+hashes, a non-local workbook absolute path, embedded-image EXIF/XMP or
+comment/text-chunk metadata, hyperlink tooltips/screen tips,
+external-link cached values, and author/company metadata are `warn`.
 
 ## Interpreting the report
 
@@ -104,7 +105,7 @@ JSON shape (real, from the bundled example):
 
 ```json
 {
-  "tool": "sendvet", "version": "0.1.13",
+  "tool": "sendvet", "version": "0.1.14",
   "file": "examples/leaky-deck.pptx", "kind": "pptx", "parts": 6, "verdict": "do-not-send",
   "findings": [
     {"severity": "high", "code": "SPEAKER_NOTES", "count": 1, "location": "ppt/notesSlides/", "message": "speaker notes present; your talk track travels with the deck", "message_zh": "含演讲者备注，你的讲稿会随演示文件发出", "fix": "send a notes-free copy if notes are private", "fix_zh": "备注私密时发送无备注副本"}

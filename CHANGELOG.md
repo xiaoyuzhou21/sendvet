@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.14] - 2026-12-28
+
+### Added
+
+- Embedded-image comment/text check, extending the v0.1.12 image
+  metadata check beyond EXIF/XMP: JPEG COM segments, PNG text chunks
+  (`tEXt`/`iTXt`/`zTXt` — Author/Comment/Title and unregistered
+  keywords alike) and GIF comment/plain-text/XMP extensions are
+  free text that never renders, so notes ride along invisibly.
+  GIF media parts are now read at all. A lone PNG `Software` chunk
+  (editor name on chart/screenshot exports), empty/whitespace-only
+  values and the animated-GIF `NETSCAPE2.0` looping extension stay
+  quiet. Count only; comment and chunk values are never shown.
+- 2 new unit tests (43 total), including canary tests proving JPEG
+  and GIF comment text never reaches the report, and that benign
+  editor/looping markers do not false-positive.
+
 ## [0.1.13] - 2026-12-28
 
 ### Added

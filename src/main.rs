@@ -188,7 +188,7 @@ fn is_text_part(name: &str) -> bool {
 fn is_image_part(name: &str) -> bool {
     let lower = name.to_ascii_lowercase();
     lower.contains("/media/")
-        && [".jpg", ".jpeg", ".png", ".tif", ".tiff", ".webp"]
+        && [".jpg", ".jpeg", ".png", ".tif", ".tiff", ".webp", ".gif"]
             .iter()
             .any(|ext| lower.ends_with(ext))
 }
@@ -242,11 +242,54 @@ fn tiff_ifd0_tags(tiff: &[u8]) -> Vec<u16> {
         .collect()
 }
 
+/// One GIF sub-block chain: where it ends, its first block (application
+/// extensions identify themselves there), and whether any block — or any
+/// block after the first (plain-text extensions put a header first) —
+/// holds non-whitespace bytes. Block contents are never returned.
+struct GifBlocks {
+    next: usize,
+    first: (usize, usize),
+    any_text: bool,
+    rest_text: bool,
+}
+
+fn gif_sub_blocks(bytes: &[u8], mut o: usize) -> Option<GifBlocks> {
+    let mut first = (o, o);
+    let (mut any_text, mut rest_text) = (false, false);
+    let mut index = 0usize;
+    loop {
+        let size = *bytes.get(o)? as usize;
+        o += 1;
+        if size == 0 {
+            return Some(GifBlocks {
+                next: o,
+                first,
+                any_text,
+                rest_text,
+            });
+        }
+        let block = bytes.get(o..o + size)?;
+        if index == 0 {
+            first = (o, o + size);
+        }
+        if block.iter().any(|b| !b.is_ascii_whitespace()) {
+            any_text = true;
+            if index > 0 {
+                rest_text = true;
+            }
+        }
+        o += size;
+        index += 1;
+    }
+}
+
 /// (has camera/author metadata, has GPS) for one embedded image, judged
 /// from its container structure only. Office keeps the original photo
 /// bytes, so EXIF/XMP from the camera or editor — device, author,
 /// timestamps, and sometimes the exact shooting location — travels with
-/// the document even though nothing on screen shows it.
+/// the document even though nothing on screen shows it. The same goes
+/// for the older free-text carriers: JPEG COM segments, PNG text
+/// chunks and GIF comment/plain-text extensions.
 fn image_metadata(bytes: &[u8]) -> (bool, bool) {
     const GPS_TAG: u16 = 0x8825;
     // TIFF descriptive tags: ImageDescription, Make, Model, Software,
@@ -265,7 +308,8 @@ fn image_metadata(bytes: &[u8]) -> (bool, bool) {
 
     if bytes.starts_with(&[0xFF, 0xD8]) {
         // JPEG: walk header segments until start-of-scan. APP1 carries
-        // EXIF or XMP; APP13 carries Photoshop IRB (captions/credits).
+        // EXIF or XMP; APP13 carries Photoshop IRB (captions/credits);
+        // COM is a free-text comment that never renders.
         let mut out = (false, false);
         let mut o = 2usize;
         while o + 4 <= bytes.len() {
@@ -289,6 +333,7 @@ fn image_metadata(bytes: &[u8]) -> (bool, bool) {
                 out = merge(out, (true, t.1));
             } else if (marker == 0xE1 && payload.starts_with(b"http://ns.adobe.com/xap/1.0/\0"))
                 || (marker == 0xED && payload.starts_with(b"Photoshop 3.0\0"))
+                || (marker == 0xFE && payload.iter().any(|b| !b.is_ascii_whitespace()))
             {
                 out.0 = true;
             }
@@ -311,8 +356,34 @@ fn image_metadata(bytes: &[u8]) -> (bool, bool) {
                     out = merge(out, (true, t.1));
                 }
                 b"tEXt" | b"iTXt" | b"zTXt" => {
-                    let keyword = payload.split(|&c| c == 0).next().unwrap_or(&[]);
-                    if keyword == b"XML:com.adobe.xmp" {
+                    // Text chunks never render: Author/Comment/Title and
+                    // friends (and unregistered keywords like an image
+                    // generator's prompt) ride along invisibly. A lone
+                    // Software keyword is just the editor's name — the
+                    // one chunk common enough on benign exports (chart
+                    // and screenshot tools) to stay quiet about. Only
+                    // the keyword and value emptiness are looked at.
+                    let mut split = payload.splitn(2, |&c| c == 0);
+                    let keyword = split.next().unwrap_or(&[]);
+                    let value = split.next().unwrap_or(&[]);
+                    let has_value = match kind {
+                        // zTXt: one compression-method byte, then the
+                        // compressed text; any bytes there mean text.
+                        b"zTXt" => value.len() > 1,
+                        // iTXt: compression flag/method, language and
+                        // translated keyword (both NUL-terminated),
+                        // then the text itself.
+                        b"iTXt" => value
+                            .get(2..)
+                            .map(|rest| {
+                                rest.splitn(3, |&c| c == 0)
+                                    .nth(2)
+                                    .is_some_and(|t| t.iter().any(|b| !b.is_ascii_whitespace()))
+                            })
+                            .unwrap_or(false),
+                        _ => value.iter().any(|b| !b.is_ascii_whitespace()),
+                    };
+                    if has_value && !keyword.eq_ignore_ascii_case(b"software") {
                         out.0 = true;
                     }
                 }
@@ -339,6 +410,62 @@ fn image_metadata(bytes: &[u8]) -> (bool, bool) {
                 out.0 = true;
             }
             o += 8 + len + (len % 2);
+        }
+        out
+    } else if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") {
+        // GIF: comment and plain-text extensions are free text that
+        // never renders; the XMP application extension carries a full
+        // metadata packet. The NETSCAPE2.0 looping extension on every
+        // animated GIF is not metadata and stays quiet.
+        let mut out = (false, false);
+        let Some(&packed) = bytes.get(10) else {
+            return out;
+        };
+        let mut o = 13usize;
+        if packed & 0x80 != 0 {
+            o += 3 * (1usize << ((packed & 0x07) + 1));
+        }
+        while let Some(&introducer) = bytes.get(o) {
+            match introducer {
+                0x3B => break, // trailer
+                0x21 => {
+                    // Extension: label byte, then a sub-block chain.
+                    let Some(&label) = bytes.get(o + 1) else {
+                        break;
+                    };
+                    let Some(blocks) = gif_sub_blocks(bytes, o + 2) else {
+                        break;
+                    };
+                    match label {
+                        0xFE if blocks.any_text => out.0 = true,  // comment
+                        0x01 if blocks.rest_text => out.0 = true, // plain text
+                        0xFF if bytes
+                            .get(blocks.first.0..blocks.first.1)
+                            .is_some_and(|id| id.starts_with(b"XMP DataXMP")) =>
+                        {
+                            out.0 = true
+                        }
+                        _ => {}
+                    }
+                    o = blocks.next;
+                }
+                0x2C => {
+                    // Image descriptor: 9 bytes, optional local color
+                    // table, LZW minimum code size, then sub-blocks.
+                    let Some(&ipacked) = bytes.get(o + 9) else {
+                        break;
+                    };
+                    let mut start = o + 10;
+                    if ipacked & 0x80 != 0 {
+                        start += 3 * (1usize << ((ipacked & 0x07) + 1));
+                    }
+                    let Some(blocks) = gif_sub_blocks(bytes, start + 1) else {
+                        break;
+                    };
+                    o = blocks.next;
+                }
+                _ => break,
+            }
         }
         out
     } else {
@@ -531,8 +658,9 @@ fn analyze_with_media(
             "replace cropped pictures with copies cropped in an image editor (or use Compress Pictures > Delete cropped areas) before sending",
             "发送前用图片编辑器真正裁剪后替换（或用“压缩图片 > 删除图片的裁剪区域”）"));
     }
-    // Embedded-image metadata (EXIF/XMP inside media parts): Office keeps
-    // the original photo bytes, so camera/device/author/timestamp data —
+    // Embedded-image metadata (EXIF/XMP, JPEG comments, PNG text chunks
+    // and GIF comment extensions inside media parts): Office keeps the
+    // original photo bytes, so camera/device/author/timestamp data —
     // and sometimes GPS shooting location — travels with the file even
     // though nothing on screen shows it. Structure only; no value (least
     // of all coordinates) is ever read into the report. GPS escalates.
@@ -553,8 +681,8 @@ fn analyze_with_media(
     }
     if image_meta > 0 {
         f.push(finding(Sev::Warn, "IMAGE_METADATA", image_meta, "media/",
-            "embedded image(s) carry EXIF/XMP metadata (device, author or timestamps); it travels with the file (values not shown)".into(),
-            "嵌入图片含 EXIF/XMP 元数据（设备、作者或时间戳）；会随文件发出（不回显具体值）".into(),
+            "embedded image(s) carry EXIF/XMP or comment/text-chunk metadata (device, author, timestamps or notes); it travels with the file (values not shown)".into(),
+            "嵌入图片含 EXIF/XMP 或注释/文本块元数据（设备、作者、时间戳或备注）；会随文件发出（不回显具体值）".into(),
             "strip image metadata before sending if device/author details should not travel",
             "如设备/作者信息不应随文件发出，发送前清除图片元数据"));
     }
@@ -3333,6 +3461,100 @@ mod tests {
         assert_eq!(image_metadata(&[]), (false, false));
         assert_eq!(image_metadata(&[0xFF, 0xD8, 0xFF]), (false, false));
         assert_eq!(image_metadata(b"II\x2a\0\xff\xff\xff\xff"), (false, false));
+    }
+
+    fn png_with_text(kind: &[u8; 4], payload: &[u8]) -> Vec<u8> {
+        let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
+        png.extend_from_slice(&(payload.len() as u32).to_be_bytes());
+        png.extend_from_slice(kind);
+        png.extend_from_slice(payload);
+        png.extend_from_slice(&[0u8; 4]); // CRC, not checked
+        png
+    }
+
+    fn gif_with_extension(label: u8, blocks: &[&[u8]]) -> Vec<u8> {
+        // Header + logical screen descriptor (no global color table),
+        // one extension, trailer.
+        let mut gif = b"GIF89a".to_vec();
+        gif.extend_from_slice(&[1, 0, 1, 0, 0, 0, 0]);
+        gif.extend_from_slice(&[0x21, label]);
+        for block in blocks {
+            gif.push(block.len() as u8);
+            gif.extend_from_slice(block);
+        }
+        gif.extend_from_slice(&[0, 0x3B]);
+        gif
+    }
+
+    #[test]
+    fn image_comments_and_text_chunks_found() {
+        // JPEG COM segment and GIF comment extension, canaries inside:
+        // both count as metadata and neither value reaches the report.
+        let comment = b"secret-comment";
+        let mut jpeg = vec![0xFF, 0xD8, 0xFF, 0xFE];
+        jpeg.extend_from_slice(&((comment.len() + 2) as u16).to_be_bytes());
+        jpeg.extend_from_slice(comment);
+        jpeg.extend_from_slice(&[0xFF, 0xD9]);
+        let gif = gif_with_extension(0xFE, &[b"secret-gif-note"]);
+        let (n, p) = parts(&[("ppt/presentation.xml", "<p:presentation/>")]);
+        let media: BTreeMap<String, Vec<u8>> = [
+            ("ppt/media/image1.jpg".to_string(), jpeg),
+            ("ppt/media/image2.gif".to_string(), gif),
+        ]
+        .into_iter()
+        .collect();
+        let r = analyze_with_media(&n, &p, &media).unwrap();
+        let meta = r
+            .findings
+            .iter()
+            .find(|x| x.code == "IMAGE_METADATA")
+            .expect("metadata finding");
+        assert_eq!((meta.sev, meta.count), (Sev::Warn, 2));
+        for x in &r.findings {
+            assert!(!x.en.contains("secret") && !x.zh.contains("secret"));
+        }
+        // PNG Author text chunk counts; the keyword alone is enough.
+        assert_eq!(
+            image_metadata(&png_with_text(b"tEXt", b"Author\0someone")),
+            (true, false)
+        );
+    }
+
+    #[test]
+    fn benign_image_text_stays_quiet() {
+        // A lone PNG Software chunk (editor name on chart/screenshot
+        // exports), an empty Author chunk and a whitespace JPEG comment
+        // are not findings.
+        assert_eq!(
+            image_metadata(&png_with_text(b"tEXt", b"Software\0SomeEditor 1.0")),
+            (false, false)
+        );
+        assert_eq!(
+            image_metadata(&png_with_text(b"tEXt", b"Author\0")),
+            (false, false)
+        );
+        let mut jpeg = vec![0xFF, 0xD8, 0xFF, 0xFE, 0x00, 0x04, b' ', b'\n'];
+        jpeg.extend_from_slice(&[0xFF, 0xD9]);
+        assert_eq!(image_metadata(&jpeg), (false, false));
+        // The NETSCAPE2.0 looping extension on animated GIFs is not
+        // metadata; an XMP application extension is.
+        assert_eq!(
+            image_metadata(&gif_with_extension(0xFF, &[b"NETSCAPE2.0", &[1, 0, 0]])),
+            (false, false)
+        );
+        assert_eq!(
+            image_metadata(&gif_with_extension(
+                0xFF,
+                &[b"XMP DataXMP", b"<x:xmpmeta/>"]
+            )),
+            (true, false)
+        );
+        // Truncated GIF structures never panic and never flag.
+        assert_eq!(image_metadata(b"GIF89a"), (false, false));
+        assert_eq!(
+            image_metadata(b"GIF89a\x01\0\x01\0\0\0\0\x21\xfe\x05ab"),
+            (false, false)
+        );
     }
 
     #[test]
