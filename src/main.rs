@@ -303,6 +303,58 @@ fn analyze(names: &[String], parts: &BTreeMap<String, String>) -> Result<Report,
             "paste values into a fresh workbook, or clear the pivot cache before sending",
             "将数值粘贴到新工作簿，或发送前清除透视缓存"));
     }
+    // Power Pivot data model (xl/model/): the embedded columnar store
+    // holds the full imported dataset, including tables/rows no sheet
+    // shows. Deleting the visible sheets does not remove it.
+    let data_model = has(&|n| n.starts_with("xl/model/"));
+    if data_model > 0 {
+        f.push(finding(Sev::Critical, "DATA_MODEL", data_model, "xl/model/",
+            "embedded data model (Power Pivot) present; the full imported dataset travels with the file, including data no sheet shows".into(),
+            "含嵌入数据模型（Power Pivot）；完整导入数据集随文件发出，包括任何工作表都不显示的数据".into(),
+            "remove the data model (Data > Manage Data Model) or paste values into a fresh workbook before sending",
+            "发送前删除数据模型（数据 > 管理数据模型），或将数值粘贴到新工作簿"));
+    }
+    // Query tables (xl/queryTables/): external query definitions with
+    // cached field names; the connection check only sees
+    // connections.xml, so a query table can ride along unflagged.
+    let query_tables = has(&|n| n.starts_with("xl/queryTables/") && n.ends_with(".xml"));
+    if query_tables > 0 {
+        f.push(finding(Sev::High, "QUERY_TABLE", query_tables, "xl/queryTables/",
+            "query table(s) present; external query definitions and cached field names travel with the file".into(),
+            "含查询表；外部查询定义与缓存的字段名会随文件发出".into(),
+            "remove the query (Data > Queries & Connections), keeping values only, before sending",
+            "发送前删除查询（数据 > 查询和连接），只保留数值"));
+    }
+    // Cropped images (<a:srcRect>): cropping only changes the display
+    // rectangle — the full original image part still travels, so the
+    // cropped-out region (a face, a whiteboard, a price) is one
+    // unzip away. Count pictures with any nonzero crop; the crop
+    // values themselves are not reported.
+    let mut cropped = 0usize;
+    for (name, xml) in parts {
+        if !name.ends_with(".xml") {
+            continue;
+        }
+        for chunk in xml.split("<a:srcRect").skip(1) {
+            let head = &chunk[..chunk.find('>').unwrap_or(chunk.len())];
+            let nonzero = ["l", "t", "r", "b"].iter().any(|a| {
+                attr_values(head, a)
+                    .first()
+                    .and_then(|v| v.trim().parse::<i64>().ok())
+                    .is_some_and(|v| v != 0)
+            });
+            if nonzero {
+                cropped += 1;
+            }
+        }
+    }
+    if cropped > 0 {
+        f.push(finding(Sev::Warn, "CROPPED_IMAGE", cropped, "media (srcRect)",
+            "cropped image(s) present; cropping hides part of the picture on screen but the full original image still travels with the file".into(),
+            "含裁剪过的图片；裁剪只在屏幕上隐藏一部分，完整原图仍随文件发出".into(),
+            "replace cropped pictures with copies cropped in an image editor (or use Compress Pictures > Delete cropped areas) before sending",
+            "发送前用图片编辑器真正裁剪后替换（或用“压缩图片 > 删除图片的裁剪区域”）"));
+    }
     let custom_xml = has(&|n| n.starts_with("customXml/"));
     if custom_xml > 0 {
         f.push(finding(
@@ -2581,6 +2633,49 @@ mod tests {
         ]);
         let r = analyze(&n, &p).unwrap();
         assert!(!r.findings.iter().any(|x| x.code == "ORPHANED_PARTS"));
+    }
+
+    #[test]
+    fn data_model_and_query_table_flagged() {
+        let (n, p) = parts(&[
+            ("xl/workbook.xml", "<workbook/>"),
+            ("xl/model/item.data", ""),
+            (
+                "xl/queryTables/queryTable1.xml",
+                "<queryTable name=\"secret-query\"/>",
+            ),
+        ]);
+        let r = analyze(&n, &p).unwrap();
+        let codes: Vec<&str> = r.findings.iter().map(|x| x.code).collect();
+        assert!(codes.contains(&"DATA_MODEL"), "{codes:?}");
+        assert!(codes.contains(&"QUERY_TABLE"), "{codes:?}");
+        assert_eq!(verdict(&r), "do-not-send");
+        for x in &r.findings {
+            assert!(!x.en.contains("secret-query") && !x.zh.contains("secret-query"));
+        }
+    }
+
+    #[test]
+    fn cropped_image_warns_uncropped_does_not() {
+        let (n, p) = parts(&[
+            ("ppt/presentation.xml", "<p:presentation/>"),
+            (
+                "ppt/slides/slide1.xml",
+                "<p:blipFill><a:srcRect l=\"25000\" t=\"0\" r=\"0\" b=\"0\"/></p:blipFill>",
+            ),
+            (
+                "ppt/slides/slide2.xml",
+                "<p:blipFill><a:srcRect/></p:blipFill><a:srcRect l=\"0\"/>",
+            ),
+        ]);
+        let r = analyze(&n, &p).unwrap();
+        let x = r
+            .findings
+            .iter()
+            .find(|x| x.code == "CROPPED_IMAGE")
+            .expect("cropped finding");
+        assert_eq!(x.count, 1);
+        assert!(!x.en.contains("25000"));
     }
 
     #[test]

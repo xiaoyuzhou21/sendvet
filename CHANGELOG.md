@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.10] - 2026-12-27
+
+### Added
+
+- Embedded data-model check (`xl/model/`, `critical`): a Power Pivot
+  model carries the full imported dataset, including tables and rows
+  no sheet shows; deleting visible sheets does not remove it.
+- Query-table check (`xl/queryTables/`, `high`): external query
+  definitions with cached field names. The connection check only
+  reads `connections.xml`, so a query table could ride along
+  unflagged. Query names are never shown.
+- Cropped-image check (`a:srcRect`, `warn`): cropping only changes
+  the display rectangle — the full original image part still travels
+  with the file, so the cropped-out region is one unzip away. Only
+  pictures with a nonzero crop count; crop values are never shown.
+- 2 new unit tests (35 total), including canary tests proving query
+  names and crop values never reach the report.
+
 ## [0.1.9] - 2026-12-27
 
 ### Added
