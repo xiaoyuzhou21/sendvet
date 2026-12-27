@@ -578,6 +578,70 @@ fn analyze_with_media(
             "review alt text (right-click > Edit Alt Text) and remove anything not meant for recipients",
             "检查替代文本（右键 > 编辑替代文字），删除不打算给接收方看的内容"));
     }
+    // Hidden shapes (cNvPr/docPr hidden="1" on slides, worksheet
+    // drawings, and Word body/header/footer drawings): the shape is
+    // invisible on screen (Selection Pane eye off), but its text and
+    // picture travel with the file and any recipient can unhide it.
+    // Masters/layouts/themes are excluded — templates legitimately
+    // carry hidden placeholder furniture. Count only; shape names and
+    // text are never read into the report.
+    let mut hidden_shapes = 0usize;
+    for (name, xml) in parts {
+        let content_part = (name.starts_with("ppt/slides/slide") && name.ends_with(".xml"))
+            || (name.starts_with("xl/drawings/") && name.ends_with(".xml"))
+            || name == "word/document.xml"
+            || ((name.starts_with("word/header")
+                || name.starts_with("word/footer")
+                || name == "word/footnotes.xml"
+                || name == "word/endnotes.xml")
+                && name.ends_with(".xml"));
+        if !content_part {
+            continue;
+        }
+        for marker in [":cNvPr", ":docPr"] {
+            for chunk in xml.split(marker).skip(1) {
+                // Skip longer element names sharing the prefix
+                // (e.g. cNvGrpSpPr / cNvPicPr never match ":cNvPr",
+                // but a hypothetical ":docProps" must not match).
+                match chunk.chars().next() {
+                    Some(' ') | Some('\t') | Some('\n') | Some('\r') | Some('/') | Some('>') => {}
+                    _ => continue,
+                }
+                let head = &chunk[..chunk.find('>').unwrap_or(chunk.len())];
+                if head.contains("hidden=\"1\"") || head.contains("hidden=\"true\"") {
+                    hidden_shapes += 1;
+                }
+            }
+        }
+    }
+    if hidden_shapes > 0 {
+        f.push(finding(Sev::High, "HIDDEN_SHAPE", hidden_shapes, "slides/drawings/document",
+            "hidden shape(s) present; invisible on screen but their text/pictures travel with the file and recipients can unhide them (values not shown)".into(),
+            "含隐藏形状；屏幕上看不见，但其文字/图片会随文件发出，接收方可以取消隐藏（不回显具体内容）".into(),
+            "unhide shapes (Selection Pane) and delete any you do not intend to share before sending",
+            "发送前在选择窗格中取消隐藏，删除不打算分享的形状"));
+    }
+    // Hyperlink tooltips / screen tips (w:tooltip in Word, tooltip=
+    // on DrawingML hlinkClick and Excel hyperlinks): hover-only text
+    // that never shows in normal view or print, so internal notes —
+    // or a local path — can ride along unnoticed. Count only; the
+    // text itself is never read into the report.
+    let mut tooltips = 0usize;
+    for (name, xml) in parts {
+        if name.ends_with(".xml") {
+            tooltips += attr_values(xml, "tooltip")
+                .iter()
+                .filter(|v| !v.trim().is_empty())
+                .count();
+        }
+    }
+    if tooltips > 0 {
+        f.push(finding(Sev::Warn, "HYPERLINK_TOOLTIP", tooltips, "tooltip (screen tip)",
+            "hyperlink tooltip(s)/screen tip(s) present; hover-only text travels with the file (text not shown)".into(),
+            "含超链接工具提示/屏幕提示；仅悬停时显示的文字会随文件发出（不回显具体文字）".into(),
+            "review hyperlink screen tips and remove anything not meant for recipients",
+            "检查超链接屏幕提示，删除不打算给接收方看的内容"));
+    }
     // Data-validation input messages / error alerts (xl/worksheets
     // <dataValidation prompt="..." error="...">): the text only appears
     // when a recipient selects the cell, so internal instructions can
@@ -1429,6 +1493,39 @@ fn analyze_with_media(
             "break external links before sending",
             "发送前断开外部链接",
         ));
+    }
+
+    // External-link cached values (xl/externalLinks/*.xml <sheetData>):
+    // Excel caches the last-seen cell values from the source workbook,
+    // including cells no surviving formula references. Breaking the
+    // link or deleting the formulas does not purge the cache, so
+    // source data can travel even in a "values only" file. Count
+    // cached cells only; values are never read into the report.
+    let mut ext_cache_cells = 0usize;
+    for (name, xml) in parts {
+        if !(name.starts_with("xl/externalLinks/") && name.ends_with(".xml")) {
+            continue;
+        }
+        for chunk in xml.split("<cell").skip(1) {
+            match chunk.chars().next() {
+                Some(' ') | Some('\t') | Some('\n') | Some('\r') | Some('>') => {}
+                _ => continue,
+            }
+            if let Some(vi) = chunk.find("<v>") {
+                let v = &chunk[vi + 3..];
+                let vend = v.find("</v>").unwrap_or(v.len());
+                if !v[..vend].trim().is_empty() {
+                    ext_cache_cells += 1;
+                }
+            }
+        }
+    }
+    if ext_cache_cells > 0 {
+        f.push(finding(Sev::Warn, "EXTERNAL_LINK_CACHE", ext_cache_cells, "xl/externalLinks/",
+            "cached value(s) from an external workbook present; source data travels even if the link is broken or the formulas were deleted (values not shown)".into(),
+            "含外部工作簿的缓存值；即使链接已断开或公式已删，源数据仍会随文件发出（不回显具体值）".into(),
+            "copy the visible sheets into a fresh workbook before sending, so the external cache is not carried over",
+            "发送前将可见工作表复制到新工作簿，避免带上外部链接缓存"));
     }
 
     // External data connections (xl/connections.xml): database / web / text
@@ -3061,6 +3158,96 @@ mod tests {
         ]);
         let r = analyze(&n, &p).unwrap();
         assert!(!r.findings.iter().any(|x| x.code == "TITLES_OF_PARTS"));
+    }
+
+    #[test]
+    fn hidden_shapes_tooltips_and_ext_cache_never_echoed() {
+        // pptx: one hidden shape on a slide, one visible, plus a
+        // hidden shape on the slide master (template furniture,
+        // must not count) and a hyperlink screen tip.
+        let (n, p) = parts(&[
+            ("ppt/presentation.xml", "<p:presentation/>"),
+            (
+                "ppt/slides/slide1.xml",
+                "<p:sld><p:cNvPr id=\"2\" name=\"secret-shape\" hidden=\"1\"/>\
+                 <p:cNvPr id=\"3\" name=\"Title\"/>\
+                 <a:hlinkClick r:id=\"rId2\" tooltip=\"secret-tip\"/></p:sld>",
+            ),
+            (
+                "ppt/slideMasters/slideMaster1.xml",
+                "<p:sldMaster><p:cNvPr id=\"2\" hidden=\"1\"/></p:sldMaster>",
+            ),
+        ]);
+        let r = analyze(&n, &p).unwrap();
+        let hs = r
+            .findings
+            .iter()
+            .find(|x| x.code == "HIDDEN_SHAPE")
+            .expect("hidden shape finding");
+        assert_eq!(hs.count, 1);
+        assert_eq!(hs.sev, Sev::High);
+        let tip = r
+            .findings
+            .iter()
+            .find(|x| x.code == "HYPERLINK_TOOLTIP")
+            .expect("tooltip finding");
+        assert_eq!(tip.count, 1);
+        for x in &r.findings {
+            assert!(!x.en.contains("secret-") && !x.zh.contains("secret-"));
+        }
+
+        // xlsx: external-link cache with two valued cells and one
+        // empty cell; Word-style w:tooltip also counts.
+        let (n, p) = parts(&[
+            ("xl/workbook.xml", "<workbook><sheets/></workbook>"),
+            (
+                "xl/externalLinks/externalLink1.xml",
+                "<externalLink><sheetData sheetId=\"0\">\
+                 <row r=\"1\"><cell r=\"A1\"><v>secret-cached</v></cell>\
+                 <cell r=\"B1\" t=\"str\"><v>secret-cached-2</v></cell>\
+                 <cell r=\"C1\"/></row></sheetData></externalLink>",
+            ),
+            (
+                "xl/worksheets/sheet1.xml",
+                "<worksheet><hyperlinks><hyperlink ref=\"A1\" tooltip=\"secret-xl-tip\"/>\
+                 <hyperlink ref=\"A2\" tooltip=\"\"/></hyperlinks></worksheet>",
+            ),
+        ]);
+        let r = analyze(&n, &p).unwrap();
+        let cache = r
+            .findings
+            .iter()
+            .find(|x| x.code == "EXTERNAL_LINK_CACHE")
+            .expect("external cache finding");
+        assert_eq!(cache.count, 2);
+        let tip = r
+            .findings
+            .iter()
+            .find(|x| x.code == "HYPERLINK_TOOLTIP")
+            .expect("tooltip finding");
+        assert_eq!(tip.count, 1);
+        for x in &r.findings {
+            assert!(!x.en.contains("secret-") && !x.zh.contains("secret-"));
+        }
+    }
+
+    #[test]
+    fn visible_shapes_and_empty_tips_do_not_flag() {
+        let (n, p) = parts(&[
+            (
+                "word/document.xml",
+                "<w:document><wp:docPr id=\"1\" name=\"Pic\" hidden=\"0\"/>\
+             <w:hyperlink w:tooltip=\"\"><w:r/></w:hyperlink></w:document>",
+            ),
+            (
+                "xl/drawings/drawing1.xml",
+                "<xdr:wsDr><xdr:cNvPr id=\"2\" name=\"Box\"/></xdr:wsDr>",
+            ),
+        ]);
+        let r = analyze(&n, &p).unwrap();
+        assert!(!r.findings.iter().any(|x| x.code == "HIDDEN_SHAPE"));
+        assert!(!r.findings.iter().any(|x| x.code == "HYPERLINK_TOOLTIP"));
+        assert!(!r.findings.iter().any(|x| x.code == "EXTERNAL_LINK_CACHE"));
     }
 
     fn tiff_with_tags(tags: &[u16]) -> Vec<u8> {

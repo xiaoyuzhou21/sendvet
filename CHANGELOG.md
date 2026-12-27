@@ -7,6 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.13] - 2026-12-28
+
+### Added
+
+- Hidden-shape check (`cNvPr`/`docPr` `hidden="1"` on slides, worksheet
+  drawings, and Word body/header/footer drawings, `high`): the shape
+  is invisible on screen, but its text and pictures travel with the
+  file and any recipient can unhide it. Masters/layouts/themes are
+  excluded so template placeholder furniture does not false-positive.
+  Count only; shape names and text are never shown.
+- Hyperlink tooltip / screen-tip check (`w:tooltip`, DrawingML and
+  Excel `tooltip=`, `warn`): hover-only text never shows in normal
+  view or print, so internal notes can ride along unnoticed. Count
+  only; text is never shown.
+- External-link cached-values check (`xl/externalLinks/` `<sheetData>`,
+  `warn`): Excel caches last-seen cell values from the source
+  workbook, including cells no surviving formula references; breaking
+  the link or deleting formulas does not purge the cache. Cached-cell
+  count only; values are never shown.
+- 2 new unit tests (41 total), including canary tests proving hidden
+  shape names, tooltip text and cached values never reach the report,
+  and that visible shapes, empty tooltips and hidden master furniture
+  do not false-positive.
+
 ## [0.1.12] - 2026-12-28
 
 ### Added
