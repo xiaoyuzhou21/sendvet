@@ -39,7 +39,7 @@ jobs:
             target: aarch64-unknown-linux-gnu
             bin: sendvet
           - label: macos-arm64
-            os: macos-26
+            os: macos-15
             target: aarch64-apple-darwin
             bin: sendvet
           - label: macos-x86_64
