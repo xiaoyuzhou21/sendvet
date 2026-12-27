@@ -330,6 +330,71 @@ fn analyze(names: &[String], parts: &BTreeMap<String, String>) -> Result<Report,
         ));
     }
 
+    // ActiveX controls (word/xl/ppt activeX/): active content whose binary
+    // state travels with the file and can prompt recipients to enable it.
+    // Count the control definition parts; fall back to the .bin state parts
+    // if a package carries only those.
+    let activex_xml = has(&|n| n.contains("/activeX/") && n.ends_with(".xml"));
+    let activex_bin = has(&|n| n.contains("/activeX/") && n.ends_with(".bin"));
+    let activex = if activex_xml > 0 {
+        activex_xml
+    } else {
+        activex_bin
+    };
+    if activex > 0 {
+        f.push(finding(
+            Sev::Critical,
+            "ACTIVE_X",
+            activex,
+            "activeX/",
+            "ActiveX control(s) present; active content and its stored state travel with the file, and recipients may be prompted to enable it".into(),
+            "含 ActiveX 控件；活动内容及其存储状态会随文件发出，接收方可能被提示启用".into(),
+            "remove ActiveX controls (replace with plain form controls or values) unless they are intended",
+            "除非确需使用，否则删除 ActiveX 控件（替换为普通表单控件或数值）",
+        ));
+    }
+    // Slicer / timeline caches keep the distinct item list from their
+    // source data, including items not currently shown and values from a
+    // source sheet that has since been hidden. Warn, not high: a visible
+    // slicer already shows most of its items, so this is a review prompt.
+    // Cached values themselves are never read into the report.
+    let slicer_caches = has(&|n| {
+        (n.starts_with("xl/slicerCaches/") || n.starts_with("xl/timelineCaches/"))
+            && n.ends_with(".xml")
+    });
+    if slicer_caches > 0 {
+        f.push(finding(
+            Sev::Warn,
+            "SLICER_CACHE",
+            slicer_caches,
+            "xl/slicerCaches/ + xl/timelineCaches/",
+            "slicer/timeline cache(s) present; the cached item list can include values not shown, or from a hidden source (values not shown)".into(),
+            "含切片器/时间线缓存；缓存的条目列表可能包含未显示的值，或来自已隐藏的源数据（不回显具体值）".into(),
+            "check the slicer source data is meant to travel, or remove the slicer before sending",
+            "确认切片器源数据可以随文件发出，否则发送前删除切片器",
+        ));
+    }
+    // Word document variables (word/settings.xml <w:docVars>): invisible
+    // name/value pairs set by templates, add-ins, or DLP tooling. Like
+    // custom properties, both names and values can carry internal labels,
+    // so only the count is reported.
+    if let Some(settings) = parts.get("word/settings.xml") {
+        // "<w:docVar " only; the <w:docVars> container never matches.
+        let doc_vars = count_sub(settings, "<w:docVar ");
+        if doc_vars > 0 {
+            f.push(finding(
+                Sev::Warn,
+                "DOCUMENT_VARIABLES",
+                doc_vars,
+                "word/settings.xml",
+                "document variable(s) present; invisible name/value pairs travel with the file (names and values not shown)".into(),
+                "含文档变量；不可见的名称/值对会随文件发出（名称与值均不回显）".into(),
+                "review document variables set by your template or add-ins and remove any that should not travel",
+                "检查模板或加载项写入的文档变量，删除不应随文件发出的项",
+            ));
+        }
+    }
+
     // External relationships: classify, never echo the target.
     let (mut ext_local, mut ext_other) = (0usize, 0usize);
     for (name, xml) in parts {
@@ -899,7 +964,8 @@ Checks (read-only, sensitive values are never echoed):
   tracked changes (body, headers/footers, footnotes), comments (incl. threaded),
   comment-author identities, hidden slides, speaker notes, PivotTable cache,
   external links (local paths), macros, embedded objects, custom XML, custom
-  document properties, metadata.
+  document properties, metadata, ActiveX controls, slicer/timeline caches,
+  Word document variables.
 
 Exit codes: 0 = nothing at/above --fail-on (default high), 1 = findings block sending,
 2 = usage error or unsupported file. PDF and legacy .doc/.xls/.ppt are not checked.
@@ -1337,6 +1403,82 @@ mod tests {
             }
             // No comment content parts here, so no COMMENTS finding.
             assert!(!r.findings.iter().any(|x| x.code == "COMMENTS"));
+        }
+    }
+
+    #[test]
+    fn activex_controls_critical() {
+        // Control definition + binary state count once per control; a
+        // package with only the .bin state part is still caught.
+        let (n, p) = parts(&[
+            ("xl/workbook.xml", "<workbook/>"),
+            ("xl/activeX/activeX1.xml", "<ax:ocx/>"),
+            ("xl/activeX/activeX1.bin", ""),
+            ("xl/activeX/activeX2.xml", "<ax:ocx/>"),
+        ]);
+        let r = analyze(&n, &p).unwrap();
+        let x = r.findings.iter().find(|x| x.code == "ACTIVE_X").unwrap();
+        assert_eq!(x.count, 2);
+        assert_eq!(x.sev, Sev::Critical);
+
+        let (n, p) = parts(&[
+            ("word/document.xml", "<w:document/>"),
+            ("word/activeX/activeX1.bin", ""),
+        ]);
+        let r = analyze(&n, &p).unwrap();
+        assert_eq!(
+            r.findings
+                .iter()
+                .find(|x| x.code == "ACTIVE_X")
+                .unwrap()
+                .count,
+            1
+        );
+    }
+
+    #[test]
+    fn slicer_and_timeline_caches_warn_never_echoed() {
+        let (n, p) = parts(&[
+            ("xl/workbook.xml", "<workbook/>"),
+            (
+                "xl/slicerCaches/slicerCache1.xml",
+                "<slicerCache><data><tabular><items><i x=\"0\"/></items></tabular></data></slicerCache>",
+            ),
+            ("xl/timelineCaches/timelineCache1.xml", "<timelineCache/>"),
+            // The slicer definition itself is visible UI, not a cache.
+            ("xl/slicers/slicer1.xml", "<slicers/>"),
+        ]);
+        let r = analyze(&n, &p).unwrap();
+        let x = r
+            .findings
+            .iter()
+            .find(|x| x.code == "SLICER_CACHE")
+            .unwrap();
+        assert_eq!(x.count, 2);
+        assert_eq!(x.sev, Sev::Warn);
+    }
+
+    #[test]
+    fn document_variables_counted_never_echoed() {
+        // Names can leak as much as values, so neither may reach the
+        // report; the <w:docVars> container itself is not a variable.
+        let (n, p) = parts(&[
+            ("word/document.xml", "<w:document/>"),
+            (
+                "word/settings.xml",
+                "<w:settings><w:docVars><w:docVar w:name=\"ProjectCodename\" w:val=\"falcon\"/><w:docVar w:name=\"Client\" w:val=\"acme\"/></w:docVars></w:settings>",
+            ),
+        ]);
+        let r = analyze(&n, &p).unwrap();
+        let x = r
+            .findings
+            .iter()
+            .find(|x| x.code == "DOCUMENT_VARIABLES")
+            .unwrap();
+        assert_eq!(x.count, 2);
+        assert_eq!(x.sev, Sev::Warn);
+        for canary in ["ProjectCodename", "falcon", "Client", "acme"] {
+            assert!(!x.en.contains(canary) && !x.zh.contains(canary));
         }
     }
 

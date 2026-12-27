@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.5] - 2026-12-27
+
+### Added
+
+- ActiveX control check (`word/xl/ppt activeX/`, `critical`): active
+  content and its stored binary state travel with the file, and recipients
+  may be prompted to enable it. Controls are counted once each (definition
+  part, falling back to the `.bin` state part).
+- Slicer/timeline cache check (`xl/slicerCaches/`, `xl/timelineCaches/`,
+  `warn`): the cached item list can include values not currently shown, or
+  from a source sheet that has since been hidden. Cached values are never
+  shown. The visible slicer definition itself is not a finding.
+- Word document-variable check (`word/settings.xml` `<w:docVars>`, `warn`):
+  invisible name/value pairs set by templates, add-ins, or DLP tooling.
+  Only the count is reported — neither names nor values are echoed.
+- 3 new unit tests (22 total), including canary tests proving document
+  variable names/values never reach the report.
+
 ## [0.1.4] - 2026-12-27
 
 ### Fixed
