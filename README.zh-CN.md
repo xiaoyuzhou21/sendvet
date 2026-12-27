@@ -8,7 +8,7 @@
 [![Release](https://img.shields.io/github/v/release/xiaoyuzhou21/sendvet)](https://github.com/xiaoyuzhou21/sendvet/releases)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-**约 350 KiB · 只读、绝不修改你的文件 · docx/xlsx/pptx · JSON + 退出码供 agent/CI 做门禁。** 安装：下载 [Release 二进制](https://github.com/xiaoyuzhou21/sendvet/releases)（Linux/macOS/Windows），或 `git clone https://github.com/xiaoyuzhou21/sendvet && cd sendvet && cargo build --release`
+**约 416 KiB · 只读、绝不修改你的文件 · docx/xlsx/pptx · JSON + 退出码供 agent/CI 做门禁。** 安装：下载 [Release 二进制](https://github.com/xiaoyuzhou21/sendvet/releases)（Linux/macOS/Windows），或 `git clone https://github.com/xiaoyuzhou21/sendvet && cd sendvet && cargo build --release`
 
 `sendvet` 是一个小巧、只读的 Rust 命令行工具，检查 `.docx`、`.xlsx`、
 `.pptx` 文件里你可能并不想分享出去的内容：隐藏 / `veryHidden` 工作表、
@@ -226,7 +226,7 @@ $ ./target/release/sendvet check <file>
 
 crates.io 尚未发布。
 
-- 二进制体积：约 350 KiB（release stripped；Linux x86_64 357,000 字节，2026-12-26 实测）
+- 二进制体积：约 416 KiB（release stripped；v0.1.10 Linux x86_64 资产 426,296 字节，2026-12-27 实测）
 - 测试：33 个单元测试全绿（2026-12-27）；每个发布平台还会在原生 runner 上跑测试加冒烟检查
 - 性能：本地检查自带样例远低于 1 秒
 

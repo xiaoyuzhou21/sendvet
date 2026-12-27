@@ -8,7 +8,7 @@
 [![Release](https://img.shields.io/github/v/release/xiaoyuzhou21/sendvet)](https://github.com/xiaoyuzhou21/sendvet/releases)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-**~350 KiB · read-only, never modifies your file · docx/xlsx/pptx · JSON + exit codes for agents/CI.** Install: grab a [release binary](https://github.com/xiaoyuzhou21/sendvet/releases) (Linux/macOS/Windows), or `git clone https://github.com/xiaoyuzhou21/sendvet && cd sendvet && cargo build --release`
+**~416 KiB · read-only, never modifies your file · docx/xlsx/pptx · JSON + exit codes for agents/CI.** Install: grab a [release binary](https://github.com/xiaoyuzhou21/sendvet/releases) (Linux/macOS/Windows), or `git clone https://github.com/xiaoyuzhou21/sendvet && cd sendvet && cargo build --release`
 
 `sendvet` is a small, read-only Rust CLI that inspects `.docx`, `.xlsx`, and
 `.pptx` files for content you might not mean to share: hidden or `veryHidden`
@@ -231,7 +231,7 @@ $ ./target/release/sendvet check <file>
 
 crates.io: not yet published.
 
-- Binary size: roughly 350 KiB (stripped release build; 357,000 bytes measured for Linux x86_64 on 2026-12-26)
+- Binary size: roughly 416 KiB (stripped release build; 426,296 bytes, the v0.1.10 Linux x86_64 asset, measured 2026-12-27)
 - Tests: 33 unit tests, all passing (2026-12-27); each release platform also runs them plus a smoke check on a native runner
 - Performance: checks the bundled examples in well under a second locally
 
