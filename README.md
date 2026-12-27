@@ -18,8 +18,9 @@ caches, external links that point at local paths,
 macros, embedded objects, ActiveX controls, custom XML, custom document
 properties, slicer/timeline caches, Word document variables,
 Excel revision logs, Word glossary/building blocks, printer settings,
-digital signatures, PowerPoint custom tags, author/company metadata,
-and hidden text.
+digital signatures, PowerPoint custom tags, Word mail-merge data sources
+(incl. embedded passwords), chart data caches, embedded fonts, custom UI
+parts, Excel file-sharing identity, author/company metadata, and hidden text.
 
 It reports **what kind of thing was found, how many, and where** — by default
 it never echoes the sensitive values themselves (no comment text, no note
@@ -88,6 +89,11 @@ antivirus, and it does not inspect PDFs.
 | Printer settings (printer names / network paths) | docx, xlsx, pptx | warn |
 | Digital signatures (signer identity) | docx, xlsx, pptx | warn |
 | Custom tags (`ppt/tags/`) | pptx | warn |
+| Mail-merge data source (`w:mailMerge`); embedded password | docx | high / critical |
+| Chart data caches (exact plotted values) | xlsx, pptx | warn |
+| Embedded fonts (`fonts/*.fntdata`, `*.odttf`) | docx, pptx | warn |
+| Custom UI parts (`customUI/`) | docx, xlsx, pptx | warn |
+| File-sharing identity (`fileSharing`) | xlsx | warn |
 
 Severities are defaults for triage, not a verdict on your document: a hidden
 sheet may be intentional, and speaker notes may be exactly what you want to
@@ -134,7 +140,7 @@ $ sendvet check examples/leaky-deck.pptx --json
 
 ```json
 {
-  "tool": "sendvet", "version": "0.1.5",
+  "tool": "sendvet", "version": "0.1.7",
   "file": "examples/leaky-deck.pptx", "kind": "pptx", "parts": 6, "verdict": "do-not-send",
   "findings": [
     {"severity": "high", "code": "HIDDEN_SLIDE", "count": 1, "location": "ppt/slides/", "message": "hidden slide(s) present", "message_zh": "含隐藏幻灯片", "fix": "delete hidden slides you do not intend to share", "fix_zh": "删除不打算分享的隐藏幻灯片"},
@@ -181,22 +187,22 @@ your responsibility, and no checker can know what you meant to share.
 
 ## Install
 
-Prebuilt binaries for v0.1.5 are on
-[GitHub Releases](https://github.com/xiaoyuzhou21/sendvet/releases/tag/v0.1.5):
+Prebuilt binaries for v0.1.7 are on
+[GitHub Releases](https://github.com/xiaoyuzhou21/sendvet/releases/tag/v0.1.7):
 
 | Platform | Download |
 | --- | --- |
-| Linux x86_64 | [sendvet-v0.1.5-linux-x86_64.tar.gz](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.5/sendvet-v0.1.5-linux-x86_64.tar.gz) |
-| Linux arm64 | [sendvet-v0.1.5-linux-arm64.tar.gz](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.5/sendvet-v0.1.5-linux-arm64.tar.gz) |
-| macOS arm64 (Apple Silicon) | [sendvet-v0.1.5-macos-arm64.tar.gz](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.5/sendvet-v0.1.5-macos-arm64.tar.gz) |
-| macOS x86_64 (Intel) | [sendvet-v0.1.5-macos-x86_64.tar.gz](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.5/sendvet-v0.1.5-macos-x86_64.tar.gz) |
-| Windows x86_64 | [sendvet-v0.1.5-windows-x86_64.zip](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.5/sendvet-v0.1.5-windows-x86_64.zip) (contains `sendvet.exe`) |
-| Offline demo page | [sendvet-demo.html](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.5/sendvet-demo.html) |
-| Checksums | [SHA256SUMS.txt](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.5/SHA256SUMS.txt) (covers all assets above) |
+| Linux x86_64 | [sendvet-v0.1.7-linux-x86_64.tar.gz](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.7/sendvet-v0.1.7-linux-x86_64.tar.gz) |
+| Linux arm64 | [sendvet-v0.1.7-linux-arm64.tar.gz](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.7/sendvet-v0.1.7-linux-arm64.tar.gz) |
+| macOS arm64 (Apple Silicon) | [sendvet-v0.1.7-macos-arm64.tar.gz](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.7/sendvet-v0.1.7-macos-arm64.tar.gz) |
+| macOS x86_64 (Intel) | [sendvet-v0.1.7-macos-x86_64.tar.gz](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.7/sendvet-v0.1.7-macos-x86_64.tar.gz) |
+| Windows x86_64 | [sendvet-v0.1.7-windows-x86_64.zip](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.7/sendvet-v0.1.7-windows-x86_64.zip) (contains `sendvet.exe`) |
+| Offline demo page | [sendvet-demo.html](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.7/sendvet-demo.html) |
+| Checksums | [SHA256SUMS.txt](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.7/SHA256SUMS.txt) (covers all assets above) |
 
 Each archive contains the `sendvet` binary (`sendvet.exe` on Windows) and the
-MIT `LICENSE`. On Linux/macOS: `tar -xzf sendvet-v0.1.5-<platform>.tar.gz`,
-then run `./sendvet-v0.1.5-<platform>/sendvet check <file>`. On Windows, unzip
+MIT `LICENSE`. On Linux/macOS: `tar -xzf sendvet-v0.1.7-<platform>.tar.gz`,
+then run `./sendvet-v0.1.7-<platform>/sendvet check <file>`. On Windows, unzip
 and run `sendvet.exe check <file>`. Verify downloads with
 `sha256sum -c SHA256SUMS.txt` (macOS: `shasum -a 256 -c SHA256SUMS.txt`).
 Binaries are not code-signed: macOS may quarantine the download (clear it
@@ -215,7 +221,7 @@ $ ./target/release/sendvet check <file>
 crates.io: not yet published.
 
 - Binary size: roughly 350 KiB (stripped release build; 357,000 bytes measured for Linux x86_64 on 2026-12-26)
-- Tests: 22 unit tests, all passing (2026-12-27); each release platform also runs them plus a smoke check on a native runner
+- Tests: 27 unit tests, all passing (2026-12-27); each release platform also runs them plus a smoke check on a native runner
 - Performance: checks the bundled examples in well under a second locally
 
 ## Related tools

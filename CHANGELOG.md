@@ -7,6 +7,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.7] - 2026-12-27
+
+### Added
+
+- Word mail-merge data-source check (`word/settings.xml` `<w:mailMerge>`,
+  `high`): the source file path and query travel with the main document.
+  A connection string that appears to embed a password escalates to
+  `critical` (`MAIL_MERGE_CREDENTIAL`). A `mailMerge` element with no
+  source attached is not a finding; values are never shown.
+- Chart data-cache check (`*/charts/*.xml` num/str caches, `warn`): exact
+  plotted values, including hidden categories and numbers behind rounded
+  labels, travel with the file even if the source sheet is deleted.
+  Cached values are never shown.
+- Embedded-font check (`*/fonts/*.fntdata`, `*.odttf`, `warn`): the font
+  files themselves travel with the document; check the licence allows
+  redistribution.
+- Custom UI check (`customUI/*.xml`, `warn`): ribbon/toolbar labels and
+  macro callback names written by add-ins or templates; values not shown.
+- Excel file-sharing identity check (`xl/workbook.xml` `<fileSharing>`,
+  `warn`): the name of who reserved the workbook travels with the file.
+  An anonymous sharing shell is not a finding; the name is never shown.
+- 3 new unit tests (27 total), including canary tests proving mail-merge
+  paths/queries/passwords, chart values, UI labels, and the sharing name
+  never reach the report.
+
 ## [0.1.6] - 2026-12-27
 
 ### Added

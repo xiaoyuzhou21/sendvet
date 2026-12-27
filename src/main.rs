@@ -476,6 +476,142 @@ fn analyze(names: &[String], parts: &BTreeMap<String, String>) -> Result<Report,
         ));
     }
 
+    // Word mail-merge data source (word/settings.xml <w:mailMerge>): the
+    // merge setup travels with the main document, including the data-source
+    // file path, the query, and sometimes a connection string with an
+    // embedded password. A mailMerge element with no source attached (just
+    // a document type) is not a finding. Values are never echoed; a
+    // password-looking connection string escalates to critical.
+    if let Some(settings) = parts.get("word/settings.xml") {
+        if let Some(start) = settings.find("<w:mailMerge") {
+            let rest = &settings[start..];
+            let end = rest.find("</w:mailMerge>").unwrap_or(rest.len());
+            let merge = &rest[..end];
+            let has_source = [
+                "<w:sourceFileName",
+                "<w:connectString",
+                "<w:query",
+                "<w:dataSource",
+                "<w:odso",
+            ]
+            .iter()
+            .any(|m| merge.contains(m));
+            if has_source {
+                let lower = merge.to_ascii_lowercase();
+                let has_password = lower.contains("password=")
+                    || lower.contains("password =")
+                    || lower.contains("pwd=")
+                    || lower.contains("pwd =");
+                if has_password {
+                    f.push(finding(
+                        Sev::Critical,
+                        "MAIL_MERGE_CREDENTIAL",
+                        1,
+                        "word/settings.xml",
+                        "mail-merge data source present whose connection string appears to embed a password; the credential travels with the file (values not shown)".into(),
+                        "含邮件合并数据源，连接串疑似内嵌密码，凭据会随文件发出（不回显具体值）".into(),
+                        "detach the mail-merge data source (Mailings > Start Mail Merge > Normal Word Document) and rotate the exposed password",
+                        "断开邮件合并数据源（邮件 > 开始邮件合并 > 普通 Word 文档），并更换已暴露的密码",
+                    ));
+                } else {
+                    f.push(finding(
+                        Sev::High,
+                        "MAIL_MERGE_SOURCE",
+                        1,
+                        "word/settings.xml",
+                        "mail-merge data source present; the source file path and query travel with the document (values not shown)".into(),
+                        "含邮件合并数据源；数据源文件路径与查询会随文档发出（不回显具体值）".into(),
+                        "detach the mail-merge data source before sending (Mailings > Start Mail Merge > Normal Word Document)",
+                        "发送前断开邮件合并数据源（邮件 > 开始邮件合并 > 普通 Word 文档）",
+                    ));
+                }
+            }
+        }
+    }
+    // Chart data caches (*/charts/chart*.xml <c:numCache>/<c:strCache>):
+    // every chart part carries a cached copy of its plotted values at full
+    // precision, including categories hidden by filters and numbers behind
+    // rounded data labels — readable even if the source sheet is deleted.
+    // Warn, like slicer caches: a visible chart already shows approximate
+    // values, so this is a review prompt. Cached values are never shown.
+    let chart_caches = parts
+        .iter()
+        .filter(|(name, xml)| {
+            name.contains("/charts/")
+                && name.ends_with(".xml")
+                && (xml.contains("numCache") || xml.contains("strCache"))
+        })
+        .count();
+    if chart_caches > 0 {
+        f.push(finding(
+            Sev::Warn,
+            "CHART_CACHE",
+            chart_caches,
+            "charts/",
+            "chart data cache(s) present; exact plotted values (incl. hidden categories) travel with the file, even behind rounded labels (values not shown)".into(),
+            "含图表数据缓存；绘图的精确数值（含被隐藏的类别）会随文件发出，即使标签已四舍五入（不回显具体值）".into(),
+            "check the exact chart values are meant to travel, or replace the chart with a picture before sending",
+            "确认图表精确数值可以随文件发出，否则发送前将图表替换为图片",
+        ));
+    }
+    // Embedded fonts (*/fonts/*.fntdata, *.odttf): the font files themselves
+    // travel with the document, which can breach a font licence and bloats
+    // the file. Count only.
+    let embedded_fonts =
+        has(&|n| n.contains("/fonts/") && (n.ends_with(".fntdata") || n.ends_with(".odttf")));
+    if embedded_fonts > 0 {
+        f.push(finding(
+            Sev::Warn,
+            "EMBEDDED_FONTS",
+            embedded_fonts,
+            "fonts/",
+            "embedded font part(s) present; the font files travel with the document (check the font licence allows redistribution)".into(),
+            "含嵌入字体部件；字体文件会随文档发出（请确认字体许可允许再分发）".into(),
+            "turn off font embedding before sending unless the licence allows it",
+            "除非许可允许，否则发送前关闭字体嵌入",
+        ));
+    }
+    // Custom UI parts (customUI/*.xml): custom ribbon / Quick Access Toolbar
+    // definitions written by add-ins or templates, carrying their labels and
+    // macro callback names. Count only; labels are never echoed.
+    let custom_ui = has(&|n| n.starts_with("customUI/") && n.ends_with(".xml"));
+    if custom_ui > 0 {
+        f.push(finding(
+            Sev::Warn,
+            "CUSTOM_UI",
+            custom_ui,
+            "customUI/",
+            "custom UI part(s) present; ribbon/toolbar labels and callback names from add-ins or templates travel with the file (values not shown)".into(),
+            "含自定义 UI 部件；加载项或模板写入的功能区/工具栏标签与回调名会随文件发出（不回显具体值）".into(),
+            "remove custom UI parts you do not intend to share",
+            "删除不打算分享的自定义 UI 部件",
+        ));
+    }
+    // Excel file-sharing identity (xl/workbook.xml <fileSharing>): who
+    // reserved the workbook for shared editing, sometimes with a
+    // reservation password hash. The name itself is never echoed.
+    if let Some(wb) = parts.get("xl/workbook.xml") {
+        if let Some(start) = wb.find("<fileSharing") {
+            let rest = &wb[start..];
+            let head = &rest[..rest.find('>').unwrap_or(rest.len().min(400))];
+            let named = attr_values(head, "userName")
+                .first()
+                .is_some_and(|v| !v.trim().is_empty());
+            if named || head.contains("reservationPassword") {
+                f.push(finding(
+                    Sev::Warn,
+                    "FILE_SHARING_IDENTITY",
+                    1,
+                    "xl/workbook.xml",
+                    "file-sharing identity present; the name of who reserved this workbook travels with the file (values not shown)".into(),
+                    "含文件共享身份信息；预留此工作簿的人名会随文件发出（不回显具体值）".into(),
+                    "turn off workbook sharing / write reservation before sending",
+                    "发送前关闭工作簿共享/写入预留",
+                ));
+            }
+        }
+    }
+
     // External relationships: classify, never echo the target.
     let (mut ext_local, mut ext_other) = (0usize, 0usize);
     for (name, xml) in parts {
@@ -1047,7 +1183,9 @@ Checks (read-only, sensitive values are never echoed):
   external links (local paths), macros, embedded objects, custom XML, custom
   document properties, metadata, ActiveX controls, slicer/timeline caches,
   Word document variables, Excel revision logs, Word glossary/building
-  blocks, printer settings, digital signatures, PowerPoint custom tags.
+  blocks, printer settings, digital signatures, PowerPoint custom tags,
+  Word mail-merge data sources (embedded passwords), chart data caches,
+  embedded fonts, custom UI parts, Excel file-sharing identity.
 
 Exit codes: 0 = nothing at/above --fail-on (default high), 1 = findings block sending,
 2 = usage error or unsupported file. PDF and legacy .doc/.xls/.ppt are not checked.
@@ -1628,6 +1766,112 @@ mod tests {
         }
         // Warn-only findings mean "review", not "do-not-send".
         assert_eq!(verdict(&r), "review");
+    }
+
+    #[test]
+    fn mail_merge_source_high_password_critical_never_echoed() {
+        // The data-source path and query travel in settings.xml; neither may
+        // reach the report. A password in the connection string escalates.
+        let (n, p) = parts(&[
+            ("word/document.xml", "<w:document/>"),
+            (
+                "word/settings.xml",
+                "<w:settings><w:mailMerge><w:mainDocumentType w:val=\"formLetters\"/><w:sourceFileName w:val=\"C:\\\\Users\\\\secret\\\\clients.xlsx\"/><w:query w:val=\"SELECT * FROM Clients\"/></w:mailMerge></w:settings>",
+            ),
+        ]);
+        let r = analyze(&n, &p).unwrap();
+        let x = r
+            .findings
+            .iter()
+            .find(|x| x.code == "MAIL_MERGE_SOURCE")
+            .unwrap();
+        assert_eq!(x.sev, Sev::High);
+        for canary in ["secret", "clients.xlsx", "SELECT"] {
+            assert!(!x.en.contains(canary) && !x.zh.contains(canary));
+        }
+
+        let (n, p) = parts(&[
+            ("word/document.xml", "<w:document/>"),
+            (
+                "word/settings.xml",
+                "<w:settings><w:mailMerge><w:connectString w:val=\"DSN=hr;Password=hunter2\"/></w:mailMerge></w:settings>",
+            ),
+        ]);
+        let r = analyze(&n, &p).unwrap();
+        let x = r
+            .findings
+            .iter()
+            .find(|x| x.code == "MAIL_MERGE_CREDENTIAL")
+            .unwrap();
+        assert_eq!(x.sev, Sev::Critical);
+        assert!(!x.en.contains("hunter2") && !x.zh.contains("hunter2"));
+
+        // A mailMerge element with no source attached is not a finding.
+        let (n, p) = parts(&[
+            ("word/document.xml", "<w:document/>"),
+            (
+                "word/settings.xml",
+                "<w:settings><w:mailMerge><w:mainDocumentType w:val=\"formLetters\"/></w:mailMerge></w:settings>",
+            ),
+        ]);
+        let r = analyze(&n, &p).unwrap();
+        assert!(!r.findings.iter().any(|x| x.code.starts_with("MAIL_MERGE")));
+    }
+
+    #[test]
+    fn chart_cache_warn_values_never_echoed() {
+        // Exact values sit in the cache behind rounded labels; the values
+        // themselves must not reach the report. A chart part without a
+        // cache is not a finding.
+        let (n, p) = parts(&[
+            ("ppt/presentation.xml", "<p:presentation/>"),
+            (
+                "ppt/charts/chart1.xml",
+                "<c:chartSpace><c:numCache><c:v>123456.789</c:v></c:numCache></c:chartSpace>",
+            ),
+            ("ppt/charts/chart2.xml", "<c:chartSpace/>"),
+        ]);
+        let r = analyze(&n, &p).unwrap();
+        let x = r.findings.iter().find(|x| x.code == "CHART_CACHE").unwrap();
+        assert_eq!(x.count, 1);
+        assert_eq!(x.sev, Sev::Warn);
+        assert!(!x.en.contains("123456") && !x.zh.contains("123456"));
+    }
+
+    #[test]
+    fn embedded_fonts_custom_ui_and_file_sharing_warn() {
+        let (n, p) = parts(&[
+            (
+                "xl/workbook.xml",
+                "<workbook><fileSharing userName=\"Real Person\"/></workbook>",
+            ),
+            ("word/fonts/font1.odttf", ""),
+            ("ppt/fonts/font1.fntdata", ""),
+            (
+                "customUI/customUI.xml",
+                "<customUI><ribbon><tab label=\"ProjectCodename\"/></ribbon></customUI>",
+            ),
+        ]);
+        let r = analyze(&n, &p).unwrap();
+        for (code, count) in [
+            ("EMBEDDED_FONTS", 2),
+            ("CUSTOM_UI", 1),
+            ("FILE_SHARING_IDENTITY", 1),
+        ] {
+            let x = r.findings.iter().find(|x| x.code == code).unwrap();
+            assert_eq!(x.count, count, "{code}");
+            assert_eq!(x.sev, Sev::Warn, "{code}");
+            for canary in ["Real Person", "ProjectCodename"] {
+                assert!(!x.en.contains(canary) && !x.zh.contains(canary));
+            }
+        }
+        // An anonymous <fileSharing/> shell is not a finding.
+        let (n, p) = parts(&[(
+            "xl/workbook.xml",
+            "<workbook><fileSharing readOnlyRecommended=\"1\"/></workbook>",
+        )]);
+        let r = analyze(&n, &p).unwrap();
+        assert!(!r.findings.iter().any(|x| x.code == "FILE_SHARING_IDENTITY"));
     }
 
     #[test]
