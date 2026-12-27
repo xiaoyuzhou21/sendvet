@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.11] - 2026-12-27
+
+### Added
+
+- Alternative-text check (`descr="..."` on pictures/shapes, `warn`):
+  invisible in normal view, but it travels with the file and often
+  carries internal notes. Count only; text is never shown.
+- Data-validation prompt check (`xl/worksheets/` `<dataValidation
+  prompt/error/...>`, `warn`): input messages and error alerts only
+  appear when a recipient selects the cell, so internal instructions
+  can ride along unnoticed. Count only; text is never shown.
+- Hidden sheet names in metadata check (`docProps/app.xml`
+  `TitlesOfParts`, `warn`): Excel lists every worksheet title there,
+  including hidden/veryHidden ones. The `HeadingPairs` worksheet
+  count is compared with the visible sheet count (named ranges are
+  not counted against it); names are never shown.
+- 2 new unit tests (37 total), including canary tests proving alt
+  text, validation prompts and hidden sheet names never reach the
+  report, and that named ranges do not false-positive the metadata
+  check.
+
 ## [0.1.10] - 2026-12-27
 
 ### Added

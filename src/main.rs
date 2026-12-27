@@ -355,6 +355,88 @@ fn analyze(names: &[String], parts: &BTreeMap<String, String>) -> Result<Report,
             "replace cropped pictures with copies cropped in an image editor (or use Compress Pictures > Delete cropped areas) before sending",
             "发送前用图片编辑器真正裁剪后替换（或用“压缩图片 > 删除图片的裁剪区域”）"));
     }
+    // Alternative text (descr="..." on pictures/shapes): invisible in
+    // normal view, but it travels with the file and often carries
+    // internal notes (or OCR text) the sender forgot was there.
+    // Count only; the text itself is never read into the report.
+    let mut alt_text = 0usize;
+    for (name, xml) in parts {
+        if name.ends_with(".xml") {
+            alt_text += attr_values(xml, "descr")
+                .iter()
+                .filter(|v| !v.trim().is_empty())
+                .count();
+        }
+    }
+    if alt_text > 0 {
+        f.push(finding(Sev::Warn, "ALT_TEXT", alt_text, "descr (alt text)",
+            "alternative text present on picture(s)/shape(s); invisible in normal view but it travels with the file (text not shown)".into(),
+            "图片/形状含替代文本；正常视图里看不见，但会随文件发出（不回显具体文字）".into(),
+            "review alt text (right-click > Edit Alt Text) and remove anything not meant for recipients",
+            "检查替代文本（右键 > 编辑替代文字），删除不打算给接收方看的内容"));
+    }
+    // Data-validation input messages / error alerts (xl/worksheets
+    // <dataValidation prompt="..." error="...">): the text only appears
+    // when a recipient selects the cell, so internal instructions can
+    // ride along unnoticed. Count only; text is never shown.
+    let mut dv_prompts = 0usize;
+    for (name, xml) in parts {
+        if !(name.starts_with("xl/worksheets/") && name.ends_with(".xml")) {
+            continue;
+        }
+        for chunk in xml.split("<dataValidation").skip(1) {
+            // Skip the <dataValidations> container element itself.
+            if chunk.starts_with('s') {
+                continue;
+            }
+            let head = &chunk[..chunk.find('>').unwrap_or(chunk.len())];
+            let has_text = ["prompt", "error", "promptTitle", "errorTitle"]
+                .iter()
+                .any(|a| {
+                    attr_values(head, a)
+                        .first()
+                        .is_some_and(|v| !v.trim().is_empty())
+                });
+            if has_text {
+                dv_prompts += 1;
+            }
+        }
+    }
+    if dv_prompts > 0 {
+        f.push(finding(Sev::Warn, "DATA_VALIDATION_PROMPT", dv_prompts, "xl/worksheets/",
+            "data-validation input message(s)/error alert(s) present; the text appears when a recipient selects the cell (text not shown)".into(),
+            "含数据验证输入信息/错误警告；接收方选中单元格时就会看到（不回显具体文字）".into(),
+            "review validation prompts (Data > Data Validation) and remove internal instructions before sending",
+            "发送前检查数据验证提示（数据 > 数据验证），删除内部说明文字"));
+    }
+    // Hidden sheet names in metadata (docProps/app.xml TitlesOfParts):
+    // Excel lists every worksheet title there, including hidden and
+    // veryHidden ones, so the names are readable without unhiding
+    // anything. HeadingPairs says how many titles are worksheets (the
+    // rest are named ranges); if that exceeds the visible sheet count,
+    // hidden (or stale, deleted) sheet names are in the metadata.
+    // Names themselves are never shown.
+    if let (Some(wb), Some(app)) = (parts.get("xl/workbook.xml"), parts.get("docProps/app.xml")) {
+        let total = count_sub(wb, "<sheet ");
+        let visible = total
+            .saturating_sub(count_sub(wb, "state=\"hidden\""))
+            .saturating_sub(count_sub(wb, "state=\"veryHidden\""));
+        let listed = app.find(">Worksheets<").and_then(|i| {
+            let rest = &app[i..];
+            let start = rest.find("<vt:i4>")? + "<vt:i4>".len();
+            let end = rest[start..].find("</vt:i4>")? + start;
+            rest[start..end].trim().parse::<usize>().ok()
+        });
+        if let Some(listed) = listed {
+            if listed > visible {
+                f.push(finding(Sev::Warn, "TITLES_OF_PARTS", listed - visible, "docProps/app.xml",
+                    "worksheet title(s) in document metadata exceed the visible sheets; hidden sheet names are listed in app.xml (names not shown)".into(),
+                    "文档元数据里的工作表标题数多于可见工作表；隐藏表名被列在 app.xml 里（不回显名称）".into(),
+                    "delete hidden sheets you do not intend to share, then re-save so the metadata is regenerated",
+                    "删除不打算分享的隐藏表后重新保存，让元数据重新生成"));
+            }
+        }
+    }
     let custom_xml = has(&|n| n.starts_with("customXml/"));
     if custom_xml > 0 {
         f.push(finding(
@@ -1665,7 +1747,10 @@ Checks (read-only, sensitive values are never echoed):
   codes fetching external/local content (incl. DDE), Office add-ins
   (webextensions), protection password hashes, workbook absolute path,
   unused shared strings (deleted cell text), orphaned content parts
-  (deleted slides/sheets still in the package).
+  (deleted slides/sheets still in the package), embedded data model
+  (Power Pivot), query tables, cropped images (full original still in
+  the file), alternative text, data-validation prompts, hidden sheet
+  names in metadata (TitlesOfParts).
 
 Exit codes: 0 = nothing at/above --fail-on (default high), 1 = findings block sending,
 2 = usage error or unsupported file. PDF and legacy .doc/.xls/.ppt are not checked.
@@ -2676,6 +2761,84 @@ mod tests {
             .expect("cropped finding");
         assert_eq!(x.count, 1);
         assert!(!x.en.contains("25000"));
+    }
+
+    #[test]
+    fn alt_text_and_validation_prompts_warn_never_echoed() {
+        let (n, p) = parts(&[
+            (
+                "xl/workbook.xml",
+                "<workbook><sheets><sheet name=\"Quote\" sheetId=\"1\"/></sheets></workbook>",
+            ),
+            (
+                "xl/drawings/drawing1.xml",
+                "<xdr:cNvPr id=\"2\" name=\"Pic\" descr=\"secret-alt-note\"/><xdr:cNvPr id=\"3\" descr=\"\"/>",
+            ),
+            (
+                "xl/worksheets/sheet1.xml",
+                "<worksheet><dataValidations count=\"2\">\
+                 <dataValidation type=\"decimal\" promptTitle=\"note\" prompt=\"secret-dv-prompt\" sqref=\"A1\"/>\
+                 <dataValidation type=\"list\" sqref=\"B1\"><formula1>\"a,b\"</formula1></dataValidation>\
+                 </dataValidations></worksheet>",
+            ),
+        ]);
+        let r = analyze(&n, &p).unwrap();
+        let alt = r
+            .findings
+            .iter()
+            .find(|x| x.code == "ALT_TEXT")
+            .expect("alt text finding");
+        assert_eq!(alt.count, 1);
+        let dv = r
+            .findings
+            .iter()
+            .find(|x| x.code == "DATA_VALIDATION_PROMPT")
+            .expect("data validation finding");
+        assert_eq!(dv.count, 1);
+        for x in &r.findings {
+            assert!(!x.en.contains("secret-") && !x.zh.contains("secret-"));
+        }
+    }
+
+    #[test]
+    fn titles_of_parts_exposes_hidden_sheet_names() {
+        let app = "<Properties><HeadingPairs><vt:vector size=\"4\">\
+                   <vt:variant><vt:lpstr>Worksheets</vt:lpstr></vt:variant>\
+                   <vt:variant><vt:i4>2</vt:i4></vt:variant>\
+                   <vt:variant><vt:lpstr>Named Ranges</vt:lpstr></vt:variant>\
+                   <vt:variant><vt:i4>1</vt:i4></vt:variant></vt:vector></HeadingPairs>\
+                   <TitlesOfParts><vt:vector size=\"3\">\
+                   <vt:lpstr>Quote</vt:lpstr><vt:lpstr>secret-sheet</vt:lpstr>\
+                   <vt:lpstr>Margin</vt:lpstr></vt:vector></TitlesOfParts></Properties>";
+        let (n, p) = parts(&[
+            (
+                "xl/workbook.xml",
+                "<workbook><sheets><sheet name=\"Quote\" sheetId=\"1\"/>\
+                 <sheet name=\"secret-sheet\" sheetId=\"2\" state=\"veryHidden\"/></sheets></workbook>",
+            ),
+            ("docProps/app.xml", app),
+        ]);
+        let r = analyze(&n, &p).unwrap();
+        let x = r
+            .findings
+            .iter()
+            .find(|x| x.code == "TITLES_OF_PARTS")
+            .expect("titles of parts finding");
+        assert_eq!(x.count, 1);
+        assert!(!x.en.contains("secret-sheet") && !x.zh.contains("secret-sheet"));
+
+        // All sheets visible: worksheet titles match, named ranges do
+        // not count against it.
+        let (n, p) = parts(&[
+            (
+                "xl/workbook.xml",
+                "<workbook><sheets><sheet name=\"Quote\" sheetId=\"1\"/>\
+                 <sheet name=\"Data\" sheetId=\"2\"/></sheets></workbook>",
+            ),
+            ("docProps/app.xml", app),
+        ]);
+        let r = analyze(&n, &p).unwrap();
+        assert!(!r.findings.iter().any(|x| x.code == "TITLES_OF_PARTS"));
     }
 
     #[test]
