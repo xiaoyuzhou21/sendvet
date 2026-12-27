@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.6] - 2026-12-27
+
+### Added
+
+- Excel revision-log check (`xl/revisions/`, `high`): shared-workbook
+  change history records old values and editor names, and turning sharing
+  off does not always purge it. Contents are never shown.
+- Word glossary/building-block check (`word/glossary/document.xml`,
+  `high`): stored AutoText is invisible in the body, so old boilerplate
+  can ride along unnoticed.
+- Printer-settings check (`*/printerSettings/*.bin`, `warn`): binary
+  settings carry printer names, sometimes network printer paths.
+- Digital-signature check (`_xmlsignatures/`, `warn`): signer certificate
+  identity travels with the file; a review prompt, since signing is often
+  intentional.
+- PowerPoint custom-tag check (`ppt/tags/`, `warn`): invisible name/value
+  pairs written by add-ins and templates; neither names nor values are
+  echoed.
+- 2 new unit tests (24 total), including canary tests proving revision-log
+  and tag contents never reach the report.
+
 ## [0.1.5] - 2026-12-27
 
 ### Added

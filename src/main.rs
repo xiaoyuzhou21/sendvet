@@ -395,6 +395,87 @@ fn analyze(names: &[String], parts: &BTreeMap<String, String>) -> Result<Report,
         }
     }
 
+    // Excel revision logs (xl/revisions/): shared-workbook change history
+    // records who changed what, including the old values that were replaced
+    // or deleted. Turning sharing off does not always purge the logs.
+    // Count only; log contents are never read into the report.
+    let revision_logs = has(&|n| n.starts_with("xl/revisions/") && n.ends_with(".xml"));
+    if revision_logs > 0 {
+        f.push(finding(
+            Sev::High,
+            "REVISION_LOG",
+            revision_logs,
+            "xl/revisions/",
+            "Excel revision log(s) present; change history with old values and editor names travels with the file (values not shown)".into(),
+            "含 Excel 修订日志；含旧值与修改者姓名的变更历史会随文件发出（不回显具体值）".into(),
+            "accept/reject changes and purge the change history (or copy values into a fresh workbook) before sending",
+            "发送前接受/拒绝修订并清除变更历史（或将数值复制到新工作簿）",
+        ));
+    }
+    // Word glossary part (word/glossary/document.xml): AutoText / building
+    // blocks stored in the document. They are invisible in the body, so old
+    // boilerplate (pricing, clauses, names) can ride along unnoticed.
+    if has(&|n| n == "word/glossary/document.xml") > 0 {
+        f.push(finding(
+            Sev::High,
+            "GLOSSARY",
+            1,
+            "word/glossary/",
+            "glossary/building-block part present; stored AutoText is invisible in the body but travels with the file".into(),
+            "含术语表/构建基块部件；存储的自动图文集在正文中不可见，但会随文件发出".into(),
+            "remove building blocks you do not intend to share, or save into a fresh document",
+            "删除不打算分享的构建基块，或另存到新文档",
+        ));
+    }
+    // Printer settings (*/printerSettings/*.bin): binary DEVMODE data that
+    // carries printer names, often including network printer paths. Only
+    // the count is reported; the binary is never inspected for the report.
+    let printer_settings = has(&|n| n.contains("/printerSettings/") && n.ends_with(".bin"));
+    if printer_settings > 0 {
+        f.push(finding(
+            Sev::Warn,
+            "PRINTER_SETTINGS",
+            printer_settings,
+            "printerSettings/",
+            "printer settings part(s) present; printer names (sometimes network paths) travel with the file (values not shown)".into(),
+            "含打印机设置部件；打印机名称（有时含网络路径）会随文件发出（不回显具体值）".into(),
+            "re-save the file on a machine without the private printer, or strip printer settings before sending",
+            "在没有该私有打印机的机器上重新保存，或发送前移除打印机设置",
+        ));
+    }
+    // Digital signatures (_xmlsignatures/): the signature parts carry the
+    // signer's certificate identity. Signing is often intentional, so this
+    // is a review prompt, not a block.
+    let signatures = has(&|n| n.starts_with("_xmlsignatures/") && n.ends_with(".xml"));
+    if signatures > 0 {
+        f.push(finding(
+            Sev::Warn,
+            "DIGITAL_SIGNATURE",
+            signatures,
+            "_xmlsignatures/",
+            "digital signature part(s) present; signer certificate identity travels with the file (values not shown)".into(),
+            "含数字签名部件；签名者证书身份会随文件发出（不回显具体值）".into(),
+            "confirm the signature is meant to travel; removing it invalidates the signature",
+            "确认签名确需随文件发出；移除签名会使签名失效",
+        ));
+    }
+    // PowerPoint custom tags (ppt/tags/*.xml): invisible name/value pairs
+    // written by add-ins and templates. Names can leak as much as values,
+    // so only the count is reported.
+    let ppt_tags = has(&|n| n.starts_with("ppt/tags/") && n.ends_with(".xml"));
+    if ppt_tags > 0 {
+        f.push(finding(
+            Sev::Warn,
+            "CUSTOM_TAGS",
+            ppt_tags,
+            "ppt/tags/",
+            "custom tag part(s) present; invisible name/value pairs travel with the file (names and values not shown)".into(),
+            "含自定义标记部件；不可见的名称/值对会随文件发出（名称与值均不回显）".into(),
+            "review tags written by add-ins or templates and remove any that should not travel",
+            "检查加载项或模板写入的标记，删除不应随文件发出的项",
+        ));
+    }
+
     // External relationships: classify, never echo the target.
     let (mut ext_local, mut ext_other) = (0usize, 0usize);
     for (name, xml) in parts {
@@ -965,7 +1046,8 @@ Checks (read-only, sensitive values are never echoed):
   comment-author identities, hidden slides, speaker notes, PivotTable cache,
   external links (local paths), macros, embedded objects, custom XML, custom
   document properties, metadata, ActiveX controls, slicer/timeline caches,
-  Word document variables.
+  Word document variables, Excel revision logs, Word glossary/building
+  blocks, printer settings, digital signatures, PowerPoint custom tags.
 
 Exit codes: 0 = nothing at/above --fail-on (default high), 1 = findings block sending,
 2 = usage error or unsupported file. PDF and legacy .doc/.xls/.ppt are not checked.
@@ -1480,6 +1562,72 @@ mod tests {
         for canary in ["ProjectCodename", "falcon", "Client", "acme"] {
             assert!(!x.en.contains(canary) && !x.zh.contains(canary));
         }
+    }
+
+    #[test]
+    fn revision_log_and_glossary_high_never_echoed() {
+        // Old values and editor names live in the log; stored AutoText is
+        // invisible in the body. Neither may reach the report.
+        let (n, p) = parts(&[
+            ("xl/workbook.xml", "<workbook/>"),
+            ("xl/revisions/revisionHeaders.xml", "<headers/>"),
+            (
+                "xl/revisions/revisionLog1.xml",
+                "<log><rcc userName=\"Real Editor\"><oc>old-secret-value</oc></rcc></log>",
+            ),
+        ]);
+        let r = analyze(&n, &p).unwrap();
+        let x = r
+            .findings
+            .iter()
+            .find(|x| x.code == "REVISION_LOG")
+            .unwrap();
+        assert_eq!(x.count, 2);
+        assert_eq!(x.sev, Sev::High);
+        for canary in ["Real Editor", "old-secret-value"] {
+            assert!(!x.en.contains(canary) && !x.zh.contains(canary));
+        }
+
+        let (n, p) = parts(&[
+            ("word/document.xml", "<w:document/>"),
+            (
+                "word/glossary/document.xml",
+                "<w:document><w:docPart><w:t>old price clause</w:t></w:docPart></w:document>",
+            ),
+        ]);
+        let r = analyze(&n, &p).unwrap();
+        let x = r.findings.iter().find(|x| x.code == "GLOSSARY").unwrap();
+        assert_eq!(x.sev, Sev::High);
+        assert!(!x.en.contains("old price clause"));
+    }
+
+    #[test]
+    fn printer_signature_and_tags_warn() {
+        let (n, p) = parts(&[
+            ("ppt/presentation.xml", "<p:presentation/>"),
+            ("ppt/printerSettings/printerSettings1.bin", ""),
+            ("_xmlsignatures/sig1.xml", "<Signature/>"),
+            (
+                "ppt/tags/tag1.xml",
+                "<p:tagLst><p:tag name=\"ProjectCodename\" val=\"falcon\"/></p:tagLst>",
+            ),
+            ("ppt/tags/tag2.xml", "<p:tagLst/>"),
+        ]);
+        let r = analyze(&n, &p).unwrap();
+        for (code, count) in [
+            ("PRINTER_SETTINGS", 1),
+            ("DIGITAL_SIGNATURE", 1),
+            ("CUSTOM_TAGS", 2),
+        ] {
+            let x = r.findings.iter().find(|x| x.code == code).unwrap();
+            assert_eq!(x.count, count, "{code}");
+            assert_eq!(x.sev, Sev::Warn, "{code}");
+            for canary in ["ProjectCodename", "falcon"] {
+                assert!(!x.en.contains(canary) && !x.zh.contains(canary));
+            }
+        }
+        // Warn-only findings mean "review", not "do-not-send".
+        assert_eq!(verdict(&r), "review");
     }
 
     #[test]

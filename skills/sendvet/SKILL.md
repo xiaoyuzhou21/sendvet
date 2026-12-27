@@ -62,16 +62,19 @@ at hidden sheets, hidden defined names, external data connections
 comments (incl. threaded), comment-author identities, hidden slides, speaker notes, pivot caches (cached source data),
 external links to local paths, macro projects (`vbaProject`), embedded
 objects, ActiveX controls, custom XML parts, custom document properties,
-slicer/timeline caches, Word document variables, author/company
-metadata, and hidden text.
+slicer/timeline caches, Word document variables, Excel revision logs,
+Word glossary/building blocks, printer settings, digital signatures,
+PowerPoint custom tags, author/company metadata, and hidden text.
 Default severities: `veryHidden` sheets, pivot caches, macros, embedded
 objects, ActiveX controls, local-path external links, and data connections with embedded
 passwords or local paths are `critical`; hidden
 sheets/slides/rows/columns, unaccepted revisions, comments, speaker notes,
-custom XML, other external links, other data connections, and defined names
-pointing at hidden sheets are `high`; hidden text, hidden defined names,
+custom XML, other external links, other data connections, defined names
+pointing at hidden sheets, Excel revision logs, and Word glossary/building
+blocks are `high`; hidden text, hidden defined names,
 custom document properties, comment-author identities, slicer/timeline
-caches, document variables, and author/company metadata are `warn`.
+caches, document variables, printer settings, digital signatures,
+PowerPoint custom tags, and author/company metadata are `warn`.
 
 ## Interpreting the report
 

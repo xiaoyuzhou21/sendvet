@@ -17,7 +17,9 @@ threaded), comment-author identities, hidden slides, speaker notes, pivot
 caches, external links that point at local paths,
 macros, embedded objects, ActiveX controls, custom XML, custom document
 properties, slicer/timeline caches, Word document variables,
-author/company metadata, and hidden text.
+Excel revision logs, Word glossary/building blocks, printer settings,
+digital signatures, PowerPoint custom tags, author/company metadata,
+and hidden text.
 
 It reports **what kind of thing was found, how many, and where** — by default
 it never echoes the sensitive values themselves (no comment text, no note
@@ -81,6 +83,11 @@ antivirus, and it does not inspect PDFs.
 | ActiveX controls | docx, xlsx, pptx | critical |
 | Slicer / timeline caches (cached item lists) | xlsx | warn |
 | Document variables (`w:docVars`) | docx | warn |
+| Excel revision logs (old values, editor names) | xlsx | high |
+| Glossary / building blocks (stored AutoText) | docx | high |
+| Printer settings (printer names / network paths) | docx, xlsx, pptx | warn |
+| Digital signatures (signer identity) | docx, xlsx, pptx | warn |
+| Custom tags (`ppt/tags/`) | pptx | warn |
 
 Severities are defaults for triage, not a verdict on your document: a hidden
 sheet may be intentional, and speaker notes may be exactly what you want to

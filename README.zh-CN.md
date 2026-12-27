@@ -16,7 +16,8 @@
 批注作者身份、隐藏幻灯片、演讲者备注、数据透视缓存
 （PivotCache）、指向本地路径的外部链接、宏、嵌入对象、ActiveX 控件、
 customXml、自定义文档属性、切片器/时间线缓存、Word 文档变量、
-作者/公司元数据，以及隐藏文字。
+Excel 修订日志、Word 术语表/构建基块、打印机设置、数字签名、
+PowerPoint 自定义标记、作者/公司元数据，以及隐藏文字。
 
 它只报告**发现了什么类型、有多少、在哪里**——默认绝不回显敏感值本身
 （不输出批注内容、不输出备注内容、不输出作者姓名、不输出本地路径），
@@ -79,6 +80,11 @@ $ sendvet check deck.pptx --fail-on warn
 | ActiveX 控件 | docx、xlsx、pptx | critical |
 | 切片器 / 时间线缓存（缓存的条目列表） | xlsx | warn |
 | 文档变量（`w:docVars`） | docx | warn |
+| Excel 修订日志（旧值、修改者姓名） | xlsx | high |
+| 术语表/构建基块（存储的自动图文集） | docx | high |
+| 打印机设置（打印机名/网络路径） | docx、xlsx、pptx | warn |
+| 数字签名（签名者身份） | docx、xlsx、pptx | warn |
+| 自定义标记（`ppt/tags/`） | pptx | warn |
 
 级别只是默认的分诊参考，不是对文档的判决：隐藏工作表可能是有意的，
 演讲者备注也可能正是你想分享的。`sendvet` 把它们摆出来，让决定由你
