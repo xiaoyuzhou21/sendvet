@@ -251,6 +251,9 @@ Part of a small family of single-purpose, agent-friendly checkers:
 - [enclofit](https://github.com/xiaoyuzhou21/enclofit) — parametric
   electronics enclosure generator: JSON in, single-manifold STL base + lid
   and an acceptance report out.
+- [allowvet](https://github.com/xiaoyuzhou21/allowvet) — cross-agent
+  allowlist audit: simulate 24 dangerous commands against Claude Code /
+  Codex / Cursor permission rules and score the blast radius.
 
 `sendvet` applies the same idea at the other end of the workflow: vet an
 Office file before *sending* it.

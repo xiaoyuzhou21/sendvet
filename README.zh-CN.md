@@ -244,6 +244,9 @@ crates.io 尚未发布。
   ZIP/TAR：路径穿越、解压炸弹、GBK 中文乱码。
 - [enclofit](https://github.com/xiaoyuzhou21/enclofit) —— 参数化电子外壳
   生成器：JSON 进，单流形 STL 底盒+上盖与验收报告出。
+- [allowvet](https://github.com/xiaoyuzhou21/allowvet) —— 跨 agent 放行
+  规则审计：24 条危险动作语料模拟 Claude Code / Codex / Cursor 三家
+  权限规则，判定差异与爆炸半径一并算清。
 
 `sendvet` 把同样的思路用在流程的另一端：**发送** Office 文件之前先体检。
 
