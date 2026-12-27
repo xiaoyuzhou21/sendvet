@@ -149,6 +149,10 @@ fn parse_central(data: &[u8]) -> Result<Vec<Entry>, String> {
 }
 
 fn read_part(data: &[u8], e: &Entry) -> Result<Vec<u8>, String> {
+    read_part_capped(data, e, MAX_PART_READ)
+}
+
+fn read_part_capped(data: &[u8], e: &Entry, limit: u64) -> Result<Vec<u8>, String> {
     let o = e.local_offset as usize;
     if data.get(o..o + 4) != Some(b"PK\x03\x04") {
         return Err(format!("corrupt zip (bad local header for {})", e.name));
@@ -161,7 +165,7 @@ fn read_part(data: &[u8], e: &Entry) -> Result<Vec<u8>, String> {
         .filter(|&e2| e2 <= data.len())
         .ok_or("corrupt zip (part out of bounds)")?;
     let raw = &data[start..end];
-    let cap = MAX_PART_READ.min(e.uncomp_size.max(1));
+    let cap = limit.min(MAX_PART_READ).min(e.uncomp_size.max(1));
     match e.method {
         0 => Ok(raw.iter().take(cap as usize).copied().collect()),
         8 => {
@@ -179,6 +183,169 @@ fn read_part(data: &[u8], e: &Entry) -> Result<Vec<u8>, String> {
 
 fn is_text_part(name: &str) -> bool {
     name.ends_with(".xml") || name.ends_with(".rels") || name.ends_with(".vml")
+}
+
+fn is_image_part(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    lower.contains("/media/")
+        && [".jpg", ".jpeg", ".png", ".tif", ".tiff", ".webp"]
+            .iter()
+            .any(|ext| lower.ends_with(ext))
+}
+
+/// Tag ids in a TIFF IFD0 block (the structure inside JPEG/PNG/WebP EXIF
+/// and at the start of a TIFF file). Only tag ids are read; values are
+/// never looked at, let alone reported.
+fn tiff_ifd0_tags(tiff: &[u8]) -> Vec<u16> {
+    let little = match tiff.get(0..2) {
+        Some(b"II") => true,
+        Some(b"MM") => false,
+        _ => return Vec::new(),
+    };
+    let u16_at = |o: usize| -> Option<u16> {
+        let b = [*tiff.get(o)?, *tiff.get(o + 1)?];
+        Some(if little {
+            u16::from_le_bytes(b)
+        } else {
+            u16::from_be_bytes(b)
+        })
+    };
+    let u32_at = |o: usize| -> Option<u32> {
+        let b = [
+            *tiff.get(o)?,
+            *tiff.get(o + 1)?,
+            *tiff.get(o + 2)?,
+            *tiff.get(o + 3)?,
+        ];
+        Some(if little {
+            u32::from_le_bytes(b)
+        } else {
+            u32::from_be_bytes(b)
+        })
+    };
+    if u16_at(2) != Some(42) {
+        return Vec::new();
+    }
+    let Some(ifd) = u32_at(4).map(|v| v as usize) else {
+        return Vec::new();
+    };
+    let Some(count) = u16_at(ifd).map(|v| v as usize) else {
+        return Vec::new();
+    };
+    // A real IFD0 holds at most a few dozen entries; refuse absurd counts
+    // rather than walking off into image data.
+    if count > 512 {
+        return Vec::new();
+    }
+    (0..count)
+        .filter_map(|i| u16_at(ifd + 2 + i * 12))
+        .collect()
+}
+
+/// (has camera/author metadata, has GPS) for one embedded image, judged
+/// from its container structure only. Office keeps the original photo
+/// bytes, so EXIF/XMP from the camera or editor — device, author,
+/// timestamps, and sometimes the exact shooting location — travels with
+/// the document even though nothing on screen shows it.
+fn image_metadata(bytes: &[u8]) -> (bool, bool) {
+    const GPS_TAG: u16 = 0x8825;
+    // TIFF descriptive tags: ImageDescription, Make, Model, Software,
+    // DateTime, Artist, HostComputer, XP* (Windows title/author/...).
+    const DESCRIPTIVE: [u16; 12] = [
+        0x010E, 0x010F, 0x0110, 0x0131, 0x0132, 0x013B, 0x013C, 0x9C9B, 0x9C9C, 0x9C9D, 0x9C9E,
+        0x9C9F,
+    ];
+    let from_tiff = |tiff: &[u8]| -> (bool, bool) {
+        let tags = tiff_ifd0_tags(tiff);
+        let gps = tags.contains(&GPS_TAG);
+        let meta = gps || tags.iter().any(|t| DESCRIPTIVE.contains(t));
+        (meta, gps)
+    };
+    let merge = |a: (bool, bool), b: (bool, bool)| (a.0 || b.0, a.1 || b.1);
+
+    if bytes.starts_with(&[0xFF, 0xD8]) {
+        // JPEG: walk header segments until start-of-scan. APP1 carries
+        // EXIF or XMP; APP13 carries Photoshop IRB (captions/credits).
+        let mut out = (false, false);
+        let mut o = 2usize;
+        while o + 4 <= bytes.len() {
+            if bytes[o] != 0xFF {
+                break;
+            }
+            let marker = bytes[o + 1];
+            if marker == 0xDA || marker == 0xD9 {
+                break;
+            }
+            let len = u16::from_be_bytes([bytes[o + 2], bytes[o + 3]]) as usize;
+            if len < 2 || o + 2 + len > bytes.len() {
+                break;
+            }
+            let payload = &bytes[o + 4..o + 2 + len];
+            if marker == 0xE1 && payload.starts_with(b"Exif\0\0") {
+                // An EXIF block with no descriptive/GPS tag still proves
+                // camera metadata is present (timestamps live in the
+                // EXIF sub-IFD, which we do not walk).
+                let t = from_tiff(&payload[6..]);
+                out = merge(out, (true, t.1));
+            } else if (marker == 0xE1 && payload.starts_with(b"http://ns.adobe.com/xap/1.0/\0"))
+                || (marker == 0xED && payload.starts_with(b"Photoshop 3.0\0"))
+            {
+                out.0 = true;
+            }
+            o += 2 + len;
+        }
+        out
+    } else if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        let mut out = (false, false);
+        let mut o = 8usize;
+        while o + 8 <= bytes.len() {
+            let len =
+                u32::from_be_bytes([bytes[o], bytes[o + 1], bytes[o + 2], bytes[o + 3]]) as usize;
+            let kind = &bytes[o + 4..o + 8];
+            let Some(payload) = bytes.get(o + 8..o + 8 + len) else {
+                break;
+            };
+            match kind {
+                b"eXIf" => {
+                    let t = from_tiff(payload);
+                    out = merge(out, (true, t.1));
+                }
+                b"tEXt" | b"iTXt" | b"zTXt" => {
+                    let keyword = payload.split(|&c| c == 0).next().unwrap_or(&[]);
+                    if keyword == b"XML:com.adobe.xmp" {
+                        out.0 = true;
+                    }
+                }
+                b"IEND" => break,
+                _ => {}
+            }
+            o += 12 + len;
+        }
+        out
+    } else if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP") {
+        let mut out = (false, false);
+        let mut o = 12usize;
+        while o + 8 <= bytes.len() {
+            let kind = &bytes[o..o + 4];
+            let len = u32::from_le_bytes([bytes[o + 4], bytes[o + 5], bytes[o + 6], bytes[o + 7]])
+                as usize;
+            let Some(payload) = bytes.get(o + 8..o + 8 + len) else {
+                break;
+            };
+            if kind == b"EXIF" {
+                let t = from_tiff(payload);
+                out = merge(out, (true, t.1));
+            } else if kind == b"XMP " {
+                out.0 = true;
+            }
+            o += 8 + len + (len % 2);
+        }
+        out
+    } else {
+        // TIFF (or anything else): only descriptive/GPS tags count, so a
+        // bare structural TIFF is not flagged for merely being a TIFF.
+        from_tiff(bytes)
+    }
 }
 
 // ---------- analysis ----------
@@ -252,7 +419,16 @@ struct Report {
     findings: Vec<Finding>,
 }
 
+#[cfg(test)]
 fn analyze(names: &[String], parts: &BTreeMap<String, String>) -> Result<Report, String> {
+    analyze_with_media(names, parts, &BTreeMap::new())
+}
+
+fn analyze_with_media(
+    names: &[String],
+    parts: &BTreeMap<String, String>,
+    media: &BTreeMap<String, Vec<u8>>,
+) -> Result<Report, String> {
     let kind = if parts.contains_key("xl/workbook.xml") {
         "xlsx"
     } else if parts.contains_key("word/document.xml") {
@@ -354,6 +530,33 @@ fn analyze(names: &[String], parts: &BTreeMap<String, String>) -> Result<Report,
             "含裁剪过的图片；裁剪只在屏幕上隐藏一部分，完整原图仍随文件发出".into(),
             "replace cropped pictures with copies cropped in an image editor (or use Compress Pictures > Delete cropped areas) before sending",
             "发送前用图片编辑器真正裁剪后替换（或用“压缩图片 > 删除图片的裁剪区域”）"));
+    }
+    // Embedded-image metadata (EXIF/XMP inside media parts): Office keeps
+    // the original photo bytes, so camera/device/author/timestamp data —
+    // and sometimes GPS shooting location — travels with the file even
+    // though nothing on screen shows it. Structure only; no value (least
+    // of all coordinates) is ever read into the report. GPS escalates.
+    let (mut image_gps, mut image_meta) = (0usize, 0usize);
+    for bytes in media.values() {
+        match image_metadata(bytes) {
+            (_, true) => image_gps += 1,
+            (true, false) => image_meta += 1,
+            _ => {}
+        }
+    }
+    if image_gps > 0 {
+        f.push(finding(Sev::High, "IMAGE_GPS", image_gps, "media/",
+            "embedded image(s) carry GPS location metadata; where the photo was taken travels with the file (coordinates not shown)".into(),
+            "嵌入图片含 GPS 定位元数据；照片拍摄地点会随文件发出（不回显坐标）".into(),
+            "strip image metadata (re-export the photo without location, then replace it) before sending",
+            "发送前清除图片元数据（导出不含定位的照片后替换）"));
+    }
+    if image_meta > 0 {
+        f.push(finding(Sev::Warn, "IMAGE_METADATA", image_meta, "media/",
+            "embedded image(s) carry EXIF/XMP metadata (device, author or timestamps); it travels with the file (values not shown)".into(),
+            "嵌入图片含 EXIF/XMP 元数据（设备、作者或时间戳）；会随文件发出（不回显具体值）".into(),
+            "strip image metadata before sending if device/author details should not travel",
+            "如设备/作者信息不应随文件发出，发送前清除图片元数据"));
     }
     // Alternative text (descr="..." on pictures/shapes): invisible in
     // normal view, but it travels with the file and often carries
@@ -1837,9 +2040,28 @@ fn main() -> ExitCode {
     };
     let names: Vec<String> = entries.iter().map(|e| e.name.clone()).collect();
     let mut parts: BTreeMap<String, String> = BTreeMap::new();
+    let mut media: BTreeMap<String, Vec<u8>> = BTreeMap::new();
     let mut total_read: u64 = 0;
     for e in &entries {
-        if !is_text_part(&e.name) || e.name.ends_with('/') {
+        if e.name.ends_with('/') {
+            continue;
+        }
+        if is_image_part(&e.name) {
+            // Metadata lives in the image header; a bounded head read is
+            // enough and keeps huge photos cheap. An unreadable image
+            // part must not block the rest of the check.
+            const MAX_IMAGE_HEAD: u64 = 4 * 1024 * 1024;
+            total_read += e.uncomp_size.min(MAX_IMAGE_HEAD);
+            if total_read > MAX_TOTAL_READ {
+                eprintln!("sendvet: package expands too large, refusing");
+                return ExitCode::from(2);
+            }
+            if let Ok(bytes) = read_part_capped(&data, e, MAX_IMAGE_HEAD) {
+                media.insert(e.name.clone(), bytes);
+            }
+            continue;
+        }
+        if !is_text_part(&e.name) {
             continue;
         }
         total_read += e.uncomp_size.min(MAX_PART_READ);
@@ -1857,7 +2079,7 @@ fn main() -> ExitCode {
             }
         }
     }
-    let report = match analyze(&names, &parts) {
+    let report = match analyze_with_media(&names, &parts, &media) {
         Ok(r) => r,
         Err(e) => {
             eprintln!("sendvet: {e}");
@@ -2839,6 +3061,91 @@ mod tests {
         ]);
         let r = analyze(&n, &p).unwrap();
         assert!(!r.findings.iter().any(|x| x.code == "TITLES_OF_PARTS"));
+    }
+
+    fn tiff_with_tags(tags: &[u16]) -> Vec<u8> {
+        // Little-endian TIFF, IFD0 at offset 8, one 12-byte entry per tag.
+        let mut v = b"II\x2a\0\x08\0\0\0".to_vec();
+        v.extend_from_slice(&(tags.len() as u16).to_le_bytes());
+        for tag in tags {
+            v.extend_from_slice(&tag.to_le_bytes());
+            v.extend_from_slice(&[0u8; 10]);
+        }
+        v.extend_from_slice(&[0u8; 4]);
+        v
+    }
+
+    #[test]
+    fn image_gps_and_metadata_found() {
+        // JPEG whose EXIF IFD0 carries the GPS pointer (0x8825) plus an
+        // Artist tag; the canary string sits where a value would live.
+        let mut exif = b"Exif\0\0".to_vec();
+        exif.extend(tiff_with_tags(&[0x013B, 0x8825]));
+        exif.extend_from_slice(b"secret-place");
+        let mut jpeg = vec![0xFF, 0xD8, 0xFF, 0xE1];
+        jpeg.extend_from_slice(&((exif.len() + 2) as u16).to_be_bytes());
+        jpeg.extend(exif);
+        jpeg.extend_from_slice(&[0xFF, 0xD9]);
+
+        // PNG with an eXIf chunk (Make tag only, no GPS).
+        let png_exif = tiff_with_tags(&[0x010F]);
+        let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
+        png.extend_from_slice(&(png_exif.len() as u32).to_be_bytes());
+        png.extend_from_slice(b"eXIf");
+        png.extend(png_exif);
+        png.extend_from_slice(&[0u8; 4]); // CRC, not checked
+
+        // Clean JPEG: JFIF header only, no metadata segments.
+        let clean = vec![
+            0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, b'J', b'F', b'I', b'F', 0, 1, 1, 0, 0, 1, 0, 1, 0,
+            0, 0xFF, 0xD9,
+        ];
+
+        let (n, p) = parts(&[("ppt/presentation.xml", "<p:presentation/>")]);
+        let media: BTreeMap<String, Vec<u8>> = [
+            ("ppt/media/image1.jpg".to_string(), jpeg),
+            ("ppt/media/image2.png".to_string(), png),
+            ("ppt/media/image3.jpg".to_string(), clean),
+        ]
+        .into_iter()
+        .collect();
+        let r = analyze_with_media(&n, &p, &media).unwrap();
+        let gps = r
+            .findings
+            .iter()
+            .find(|x| x.code == "IMAGE_GPS")
+            .expect("gps finding");
+        assert_eq!((gps.sev, gps.count), (Sev::High, 1));
+        let meta = r
+            .findings
+            .iter()
+            .find(|x| x.code == "IMAGE_METADATA")
+            .expect("metadata finding");
+        assert_eq!((meta.sev, meta.count), (Sev::Warn, 1));
+        for x in &r.findings {
+            assert!(!x.en.contains("secret-place") && !x.zh.contains("secret-place"));
+        }
+    }
+
+    #[test]
+    fn bare_tiff_and_xmp_jpeg() {
+        // A TIFF with only structural tags is not flagged for being TIFF.
+        assert_eq!(
+            image_metadata(&tiff_with_tags(&[0x0100, 0x0101])),
+            (false, false)
+        );
+        assert_eq!(image_metadata(&tiff_with_tags(&[0x013B])), (true, false));
+        // JPEG XMP packet counts as metadata, without GPS.
+        let xmp = b"http://ns.adobe.com/xap/1.0/\0<x:xmpmeta/>";
+        let mut jpeg = vec![0xFF, 0xD8, 0xFF, 0xE1];
+        jpeg.extend_from_slice(&((xmp.len() + 2) as u16).to_be_bytes());
+        jpeg.extend_from_slice(xmp);
+        jpeg.extend_from_slice(&[0xFF, 0xD9]);
+        assert_eq!(image_metadata(&jpeg), (true, false));
+        // Garbage / truncated inputs never panic and never flag.
+        assert_eq!(image_metadata(&[]), (false, false));
+        assert_eq!(image_metadata(&[0xFF, 0xD8, 0xFF]), (false, false));
+        assert_eq!(image_metadata(b"II\x2a\0\xff\xff\xff\xff"), (false, false));
     }
 
     #[test]

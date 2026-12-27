@@ -108,6 +108,7 @@ antivirus, and it does not inspect PDFs.
 | Alternative text (`descr` on pictures/shapes, invisible in normal view) | docx, xlsx, pptx | warn |
 | Data-validation input messages / error alerts (text shown on cell select) | xlsx | warn |
 | Hidden sheet names listed in metadata (`TitlesOfParts` in `app.xml`) | xlsx | warn |
+| Embedded-image EXIF/XMP metadata (device/author/timestamps); GPS location | docx, xlsx, pptx | warn / high |
 
 Severities are defaults for triage, not a verdict on your document: a hidden
 sheet may be intentional, and speaker notes may be exactly what you want to
@@ -154,7 +155,7 @@ $ sendvet check examples/leaky-deck.pptx --json
 
 ```json
 {
-  "tool": "sendvet", "version": "0.1.11",
+  "tool": "sendvet", "version": "0.1.12",
   "file": "examples/leaky-deck.pptx", "kind": "pptx", "parts": 6, "verdict": "do-not-send",
   "findings": [
     {"severity": "high", "code": "HIDDEN_SLIDE", "count": 1, "location": "ppt/slides/", "message": "hidden slide(s) present", "message_zh": "含隐藏幻灯片", "fix": "delete hidden slides you do not intend to share", "fix_zh": "删除不打算分享的隐藏幻灯片"},
@@ -201,22 +202,22 @@ your responsibility, and no checker can know what you meant to share.
 
 ## Install
 
-Prebuilt binaries for v0.1.11 are on
-[GitHub Releases](https://github.com/xiaoyuzhou21/sendvet/releases/tag/v0.1.11):
+Prebuilt binaries for v0.1.12 are on
+[GitHub Releases](https://github.com/xiaoyuzhou21/sendvet/releases/tag/v0.1.12):
 
 | Platform | Download |
 | --- | --- |
-| Linux x86_64 | [sendvet-v0.1.11-linux-x86_64.tar.gz](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.11/sendvet-v0.1.11-linux-x86_64.tar.gz) |
-| Linux arm64 | [sendvet-v0.1.11-linux-arm64.tar.gz](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.11/sendvet-v0.1.11-linux-arm64.tar.gz) |
-| macOS arm64 (Apple Silicon) | [sendvet-v0.1.11-macos-arm64.tar.gz](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.11/sendvet-v0.1.11-macos-arm64.tar.gz) |
-| macOS x86_64 (Intel) | [sendvet-v0.1.11-macos-x86_64.tar.gz](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.11/sendvet-v0.1.11-macos-x86_64.tar.gz) |
-| Windows x86_64 | [sendvet-v0.1.11-windows-x86_64.zip](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.11/sendvet-v0.1.11-windows-x86_64.zip) (contains `sendvet.exe`) |
-| Offline demo page | [sendvet-demo.html](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.11/sendvet-demo.html) |
-| Checksums | [SHA256SUMS.txt](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.11/SHA256SUMS.txt) (covers all assets above) |
+| Linux x86_64 | [sendvet-v0.1.12-linux-x86_64.tar.gz](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.12/sendvet-v0.1.12-linux-x86_64.tar.gz) |
+| Linux arm64 | [sendvet-v0.1.12-linux-arm64.tar.gz](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.12/sendvet-v0.1.12-linux-arm64.tar.gz) |
+| macOS arm64 (Apple Silicon) | [sendvet-v0.1.12-macos-arm64.tar.gz](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.12/sendvet-v0.1.12-macos-arm64.tar.gz) |
+| macOS x86_64 (Intel) | [sendvet-v0.1.12-macos-x86_64.tar.gz](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.12/sendvet-v0.1.12-macos-x86_64.tar.gz) |
+| Windows x86_64 | [sendvet-v0.1.12-windows-x86_64.zip](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.12/sendvet-v0.1.12-windows-x86_64.zip) (contains `sendvet.exe`) |
+| Offline demo page | [sendvet-demo.html](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.12/sendvet-demo.html) |
+| Checksums | [SHA256SUMS.txt](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.12/SHA256SUMS.txt) (covers all assets above) |
 
 Each archive contains the `sendvet` binary (`sendvet.exe` on Windows) and the
-MIT `LICENSE`. On Linux/macOS: `tar -xzf sendvet-v0.1.11-<platform>.tar.gz`,
-then run `./sendvet-v0.1.11-<platform>/sendvet check <file>`. On Windows, unzip
+MIT `LICENSE`. On Linux/macOS: `tar -xzf sendvet-v0.1.12-<platform>.tar.gz`,
+then run `./sendvet-v0.1.12-<platform>/sendvet check <file>`. On Windows, unzip
 and run `sendvet.exe check <file>`. Verify downloads with
 `sha256sum -c SHA256SUMS.txt` (macOS: `shasum -a 256 -c SHA256SUMS.txt`).
 Binaries are not code-signed: macOS may quarantine the download (clear it

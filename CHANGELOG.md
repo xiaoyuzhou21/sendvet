@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.12] - 2026-12-28
+
+### Added
+
+- Embedded-image metadata check (`media/` JPEG/PNG/TIFF/WebP, `warn`;
+  GPS location `high`): Office keeps the original photo bytes, so
+  EXIF/XMP device, author and timestamp data — and sometimes the exact
+  shooting location — travels with the file even though nothing on
+  screen shows it. Judged from container structure only (JPEG APP1/
+  APP13, PNG `eXIf`/XMP text chunks, TIFF descriptive tags, WebP
+  `EXIF`/`XMP ` chunks); a bare structural TIFF is not flagged, and no
+  value, least of all coordinates, is ever shown. Image parts are read
+  with a bounded 4 MiB head so huge photos stay cheap.
+- 2 new unit tests (39 total), including canary tests proving image
+  metadata values never reach the report, and that clean JFIF and
+  structural-only TIFF images do not false-positive.
+
 ## [0.1.11] - 2026-12-27
 
 ### Added
