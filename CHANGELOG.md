@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.15] - 2026-12-28
+
+### Added
+
+- External-formula check (worksheet `<f>` bodies and defined-name
+  formulas): DDE references (`server|'topic'!item`, `critical`) talk
+  to another application and can prompt recipients; `WEBSERVICE()` /
+  `RTD()` (`high`) fetch remote data on recalc; `HYPERLINK()` to a
+  local path (`critical`) leaks the folder/user name. None of these
+  create a `.rels` entry, so the external-link check never saw them.
+  String literals are stripped before the DDE/function scan, so text
+  that merely mentions `WEBSERVICE(` or `|'`, web/internal hyperlinks
+  and user-defined lookalike functions stay quiet. Count only;
+  formula targets are never shown.
+- 2 new unit tests (45 total), including canary tests proving DDE
+  commands, fetch URLs and local paths never reach the report.
+
 ## [0.1.14] - 2026-12-28
 
 ### Added

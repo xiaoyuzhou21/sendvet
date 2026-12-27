@@ -1656,6 +1656,141 @@ fn analyze_with_media(
             "发送前将可见工作表复制到新工作簿，避免带上外部链接缓存"));
     }
 
+    // Excel formulas that reach outside the workbook (worksheet <f>
+    // bodies and defined-name formulas): DDE references
+    // (server|'topic'!item) talk to another application and are a
+    // classic prompt vector; WEBSERVICE()/RTD() fetch remote data on
+    // recalc; HYPERLINK() to a local path leaks the folder/user name.
+    // None of these create a .rels entry, so the external-link check
+    // never sees them. (External-workbook references like [Book]Sheet!A1
+    // are not counted here — externalLinks parts already cover them.)
+    // Formulas are classified, never echoed; double-quoted string
+    // literals are stripped before the DDE/function scan so text that
+    // merely mentions WEBSERVICE( or |' stays quiet.
+    let (mut formula_dde, mut formula_ext, mut formula_local) = (0usize, 0usize, 0usize);
+    let mut formulas: Vec<String> = Vec::new();
+    for (name, xml) in parts {
+        if name.starts_with("xl/worksheets/") && name.ends_with(".xml") {
+            let mut rest = xml.as_str();
+            while let Some(i) = rest.find("<f") {
+                let after = &rest[i + 2..];
+                match after.chars().next() {
+                    Some('>') | Some(' ') | Some('\t') | Some('\n') | Some('\r') => {}
+                    _ => {
+                        rest = after;
+                        continue;
+                    }
+                }
+                let Some(gt) = after.find('>') else { break };
+                if after[..gt].ends_with('/') {
+                    // Shared-formula follower: no body; the master counts.
+                    rest = &after[gt + 1..];
+                    continue;
+                }
+                let body = &after[gt + 1..];
+                let Some(end) = body.find("</f>") else { break };
+                formulas.push(xml_unescape(&body[..end]));
+                rest = &body[end + 4..];
+            }
+        }
+    }
+    if let Some(wb) = parts.get("xl/workbook.xml") {
+        for chunk in wb.split("<definedName").skip(1) {
+            if chunk.starts_with('s') {
+                continue;
+            }
+            let Some(gt) = chunk.find('>') else { continue };
+            let body_end = chunk.find("</definedName>").unwrap_or(chunk.len());
+            formulas.push(xml_unescape(&chunk[gt + 1..body_end]));
+        }
+    }
+    for formula in &formulas {
+        // Strip "..." literals ("" is an escaped quote) for the
+        // DDE / fetch-function scan.
+        let mut stripped = String::with_capacity(formula.len());
+        let mut chars = formula.chars().peekable();
+        while let Some(c) = chars.next() {
+            if c == '"' {
+                while let Some(c2) = chars.next() {
+                    if c2 == '"' {
+                        if chars.peek() == Some(&'"') {
+                            chars.next();
+                        } else {
+                            break;
+                        }
+                    }
+                }
+                stripped.push_str("\"\"");
+            } else {
+                stripped.push(c);
+            }
+        }
+        let upper = stripped.to_ascii_uppercase();
+        if upper.contains("|'") || upper.contains("|\"") {
+            formula_dde += 1;
+            continue;
+        }
+        let fetch_fn = ["WEBSERVICE(", "RTD("].iter().any(|func| {
+            upper.match_indices(func).any(|(i, _)| {
+                // A longer function name ending in WEBSERVICE/RTD is a
+                // different (user-defined) function; _xlfn.WEBSERVICE
+                // has a dot before the name and still counts.
+                i == 0
+                    || !upper.as_bytes()[i - 1].is_ascii_alphanumeric()
+                        && upper.as_bytes()[i - 1] != b'_'
+            })
+        });
+        if fetch_fn {
+            formula_ext += 1;
+            continue;
+        }
+        // HYPERLINK("local path", ...): classify the first literal.
+        let lower = formula.to_ascii_lowercase();
+        if let Some(i) = lower.find("hyperlink(") {
+            let boundary_ok = i == 0
+                || (!lower.as_bytes()[i - 1].is_ascii_alphanumeric()
+                    && lower.as_bytes()[i - 1] != b'_');
+            if boundary_ok {
+                let arg = formula[i + "hyperlink(".len()..].trim_start();
+                if let Some(lit) = arg.strip_prefix('"') {
+                    let target = lit.split('"').next().unwrap_or("").to_ascii_lowercase();
+                    let drive = target.len() >= 3
+                        && target.as_bytes()[0].is_ascii_alphabetic()
+                        && target.as_bytes()[1] == b':'
+                        && (target.as_bytes()[2] == b'\\' || target.as_bytes()[2] == b'/');
+                    if target.starts_with("file:")
+                        || drive
+                        || target.starts_with("\\\\")
+                        || target.starts_with('/')
+                    {
+                        formula_local += 1;
+                    }
+                }
+            }
+        }
+    }
+    if formula_dde > 0 {
+        f.push(finding(Sev::Critical, "FORMULA_DDE", formula_dde, "xl/worksheets/ + xl/workbook.xml",
+            "DDE formula(s) present; they pull data from another application and can prompt recipients (targets not shown)".into(),
+            "含 DDE 公式；会从其他应用拉取数据，并可能向接收方弹窗（不回显目标）".into(),
+            "replace DDE formulas with values before sending",
+            "发送前将 DDE 公式替换为数值"));
+    }
+    if formula_local > 0 {
+        f.push(finding(Sev::Critical, "FORMULA_LOCAL_PATH", formula_local, "xl/worksheets/ + xl/workbook.xml",
+            "HYPERLINK formula(s) point at a local file path; your folder/user name can leak (targets not shown)".into(),
+            "含指向本地文件路径的 HYPERLINK 公式；可能泄漏你的目录/用户名（不回显目标）".into(),
+            "replace local-path hyperlinks with plain text or a shareable link before sending",
+            "发送前将本地路径超链接替换为纯文本或可分享的链接"));
+    }
+    if formula_ext > 0 {
+        f.push(finding(Sev::High, "FORMULA_EXTERNAL", formula_ext, "xl/worksheets/ + xl/workbook.xml",
+            "WEBSERVICE/RTD formula(s) present; they fetch remote data when the workbook recalculates (targets not shown)".into(),
+            "含 WEBSERVICE/RTD 公式；工作簿重算时会拉取远程数据（不回显目标）".into(),
+            "replace fetching formulas with values, or confirm the remote source is meant to travel",
+            "将拉取远程数据的公式替换为数值，或确认远程数据源可以随文件发出"));
+    }
+
     // External data connections (xl/connections.xml): database / web / text
     // queries. Connection strings can carry server, database and file names —
     // and sometimes credentials. Classify only; never echo any value.
@@ -2178,7 +2313,8 @@ Checks (read-only, sensitive values are never echoed):
   (deleted slides/sheets still in the package), embedded data model
   (Power Pivot), query tables, cropped images (full original still in
   the file), alternative text, data-validation prompts, hidden sheet
-  names in metadata (TitlesOfParts).
+  names in metadata (TitlesOfParts), Excel formulas reaching outside the
+  workbook (DDE, WEBSERVICE/RTD fetching, HYPERLINK to a local path).
 
 Exit codes: 0 = nothing at/above --fail-on (default high), 1 = findings block sending,
 2 = usage error or unsupported file. PDF and legacy .doc/.xls/.ppt are not checked.
@@ -3555,6 +3691,76 @@ mod tests {
             image_metadata(b"GIF89a\x01\0\x01\0\0\0\0\x21\xfe\x05ab"),
             (false, false)
         );
+    }
+
+    #[test]
+    fn external_formulas_found_never_echoed() {
+        let (n, p) = parts(&[
+            (
+                "xl/workbook.xml",
+                "<workbook><definedNames>\
+                 <definedName name=\"Feed\">_xlfn.WEBSERVICE(\"https://secret-host.example/feed\")</definedName>\
+                 </definedNames></workbook>",
+            ),
+            (
+                "xl/worksheets/sheet1.xml",
+                "<worksheet><sheetData><row>\
+                 <c r=\"A1\"><f>cmd|' /C secret-command'!A0</f></c>\
+                 <c r=\"A2\"><f>RTD(\"secret.prog\",,\"topic\")</f></c>\
+                 <c r=\"A3\"><f>HYPERLINK(\"file:///C:/Users/secret-name/report.xlsx\",\"open\")</f></c>\
+                 </row></sheetData></worksheet>",
+            ),
+        ]);
+        let r = analyze(&n, &p).unwrap();
+        let get = |code: &str| {
+            r.findings
+                .iter()
+                .find(|x| x.code == code)
+                .unwrap_or_else(|| panic!("missing {code}"))
+        };
+        assert_eq!(
+            (get("FORMULA_DDE").sev, get("FORMULA_DDE").count),
+            (Sev::Critical, 1)
+        );
+        assert_eq!(
+            (
+                get("FORMULA_LOCAL_PATH").sev,
+                get("FORMULA_LOCAL_PATH").count
+            ),
+            (Sev::Critical, 1)
+        );
+        // WEBSERVICE defined name + RTD cell.
+        assert_eq!(
+            (get("FORMULA_EXTERNAL").sev, get("FORMULA_EXTERNAL").count),
+            (Sev::High, 2)
+        );
+        for x in &r.findings {
+            assert!(!x.en.contains("secret") && !x.zh.contains("secret"));
+        }
+    }
+
+    #[test]
+    fn benign_formulas_stay_quiet() {
+        // Plain arithmetic, a web hyperlink, an internal hyperlink, and
+        // string literals that merely mention the patterns are not
+        // findings; neither is a user-defined MYWEBSERVICE function.
+        let (n, p) = parts(&[
+            ("xl/workbook.xml", "<workbook/>"),
+            (
+                "xl/worksheets/sheet1.xml",
+                "<worksheet><sheetData><row>\
+                 <c r=\"A1\"><f>SUM(B1:B9)</f></c>\
+                 <c r=\"A2\"><f>HYPERLINK(\"https://example.com\",\"site\")</f></c>\
+                 <c r=\"A3\"><f>HYPERLINK(\"#Sheet2!A1\",\"jump\")</f></c>\
+                 <c r=\"A4\"><f>\"call WEBSERVICE( or a|'b later\"</f></c>\
+                 <c r=\"A5\"><f>MYWEBSERVICE(A1)</f></c>\
+                 </row></sheetData></worksheet>",
+            ),
+        ]);
+        let r = analyze(&n, &p).unwrap();
+        for code in ["FORMULA_DDE", "FORMULA_LOCAL_PATH", "FORMULA_EXTERNAL"] {
+            assert!(!r.findings.iter().any(|x| x.code == code), "{code}");
+        }
     }
 
     #[test]
