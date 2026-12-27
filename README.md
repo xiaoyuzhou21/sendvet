@@ -43,6 +43,26 @@ Exit codes are designed for scripts, CI, and AI agents:
 | `1` | At least one finding at or above the threshold — do not send yet |
 | `2` | Usage error or unsupported file |
 
+## Install (one line / let your AI do it / manual)
+
+macOS / Linux, one line (detects OS/arch, verifies SHA256, installs to `~/.local/bin`, no sudo):
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/xiaoyuzhou21/sendvet/main/install.sh | sh
+```
+
+Windows PowerShell:
+
+```powershell
+irm https://raw.githubusercontent.com/xiaoyuzhou21/sendvet/main/install.ps1 | iex
+```
+
+> Wary of `curl | sh`? Fair. The script is short — read [install.sh](install.sh) first, or grab the package for your OS from [Releases](https://github.com/xiaoyuzhou21/sendvet/releases) and check it against `SHA256SUMS.txt`. Verify with `sendvet --version`.
+
+**Let your AI install it** — paste this one sentence to your AI agent:
+
+> Please install sendvet for me: download the build for my OS from the latest Release at https://github.com/xiaoyuzhou21/sendvet, verify its SHA256, put it on my PATH, run `sendvet --version` to verify, then tell me how to use it (in one line: check an Office file for leaks before sending: `sendvet <file.docx>`).
+
 ## Why not just use mat2 or Document Inspector?
 
 Both are good tools; they solve adjacent problems.

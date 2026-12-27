@@ -41,6 +41,26 @@ $ sendvet check deck.pptx --fail-on warn
 | `1` | 至少一项发现达到或超过阈值——先别发 |
 | `2` | 用法错误或文件不受支持 |
 
+## 安装（一键 / 让 AI 装 / 手动）
+
+macOS / Linux 一行搞定（自动识别系统、校验 SHA256、装到 `~/.local/bin`，不用 sudo）：
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/xiaoyuzhou21/sendvet/main/install.sh | sh
+```
+
+Windows PowerShell：
+
+```powershell
+irm https://raw.githubusercontent.com/xiaoyuzhou21/sendvet/main/install.ps1 | iex
+```
+
+> 不放心 `curl | sh` 很正常：脚本很短，先打开 [install.sh](install.sh) 看完再跑，或者到 [Releases](https://github.com/xiaoyuzhou21/sendvet/releases) 手动下载对应系统的包并核对 `SHA256SUMS.txt`。装好后运行 `sendvet --version` 验证。
+
+**让 AI 帮你装**——把这一句话复制给你的 AI agent：
+
+> 请帮我安装 sendvet：从 https://github.com/xiaoyuzhou21/sendvet 的最新 Release 下载适合我系统的版本，校验 SHA256，装到 PATH 并运行 `sendvet --version` 验证，装好告诉我怎么用（一句话：发送前查 Office 文件泄密点：`sendvet <文件.docx>`）。
+
 ## 为什么不用 mat2 或 Document Inspector？
 
 两者都是好工具，只是解决相邻的问题。
