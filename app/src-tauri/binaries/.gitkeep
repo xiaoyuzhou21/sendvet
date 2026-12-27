@@ -1,0 +1,2 @@
+# Build time copies the CLI here as sendvet-<target-triple>[.exe]
+# (see ../README.md and ../ci-app.yml). The binary itself is gitignored.

@@ -1,0 +1,34 @@
+[package]
+name = "sendvet-app"
+# Keep in sync with the CLI version in ../../Cargo.toml.
+version = "0.1.13"
+edition = "2021"
+description = "sendvet desktop app: drag an Office file in, get a read-only leak check before you send it."
+license = "MIT"
+repository = "https://github.com/xiaoyuzhou21/sendvet"
+
+# This crate is its own workspace root so it never joins (or disturbs)
+# the CLI crate at the repository root.
+[workspace]
+
+# The GUI binary is deliberately NOT called "sendvet": the bundled CLI
+# sidecar is, and the two sit side by side in the installed app.
+# tauri.conf.json pins the same name via "mainBinaryName".
+[[bin]]
+name = "sendvet-app"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true

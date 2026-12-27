@@ -1,0 +1,12 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "description": "sendvet 主窗口的默认权限：核心 API（事件监听、调用自己的 command）和文件选择对话框。不开 shell、文件系统、网络等任何额外权限——体检全部由 Rust 侧调用打包的 sendvet CLI sidecar 完成。",
+  "identifier": "default",
+  "permissions": [
+    "core:default",
+    "dialog:default"
+  ],
+  "windows": [
+    "main"
+  ]
+}
