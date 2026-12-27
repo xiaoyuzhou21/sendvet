@@ -612,6 +612,177 @@ fn analyze(names: &[String], parts: &BTreeMap<String, String>) -> Result<Report,
         }
     }
 
+    // Word field codes that pull in external content (word/*.xml
+    // <w:instrText> and <w:fldSimple w:instr="...">): INCLUDETEXT /
+    // INCLUDEPICTURE / LINK / DATABASE / IMPORT fetch another file when
+    // fields update, and their targets live in the instruction text, not
+    // in .rels — so the external-link check never sees them. DDE/DDEAUTO
+    // fields talk to another application and are a classic prompt vector.
+    // A plain HYPERLINK field is only flagged when it points at a local
+    // path (a web hyperlink is a visible link the author placed).
+    // Instructions are classified, never echoed.
+    let (mut field_dde, mut field_local, mut field_ext) = (0usize, 0usize, 0usize);
+    for (name, xml) in parts {
+        if !name.starts_with("word/") || !name.ends_with(".xml") {
+            continue;
+        }
+        let mut instructions: Vec<String> = Vec::new();
+        let mut rest = xml.as_str();
+        while let Some(i) = rest.find("<w:instrText") {
+            let after = &rest[i..];
+            let Some(gt) = after.find('>') else { break };
+            let body = &after[gt + 1..];
+            let Some(end) = body.find("</w:instrText>") else {
+                break;
+            };
+            instructions.push(xml_unescape(&body[..end]));
+            rest = &body[end..];
+        }
+        for v in attr_values(xml, "w:instr") {
+            instructions.push(xml_unescape(v));
+        }
+        for instr in &instructions {
+            let trimmed = instr.trim_start();
+            let keyword: String = trimmed
+                .chars()
+                .take_while(|c| c.is_ascii_alphabetic())
+                .collect::<String>()
+                .to_ascii_uppercase();
+            let lower = instr.to_ascii_lowercase();
+            // A drive reference (c:/ or c:\) counts as local, but the
+            // "s:/" inside "https://" must not: the drive letter may not
+            // be preceded by another letter.
+            let bytes = lower.as_bytes();
+            let drive = bytes.windows(3).enumerate().any(|(i, w)| {
+                w[0].is_ascii_alphabetic()
+                    && w[1] == b':'
+                    && (w[2] == b'/' || w[2] == b'\\')
+                    && (i == 0 || !bytes[i - 1].is_ascii_alphabetic())
+            });
+            let local = lower.contains("file:")
+                || drive
+                || lower.contains("\\\\")
+                || lower.contains("/users/")
+                || lower.contains("/home/");
+            match keyword.as_str() {
+                "DDE" | "DDEAUTO" => field_dde += 1,
+                "INCLUDETEXT" | "INCLUDEPICTURE" | "INCLUDE" | "IMPORT" | "LINK" | "DATABASE" => {
+                    if local {
+                        field_local += 1;
+                    } else {
+                        field_ext += 1;
+                    }
+                }
+                "HYPERLINK" if local => field_local += 1,
+                _ => {}
+            }
+        }
+    }
+    if field_dde > 0 {
+        f.push(finding(
+            Sev::Critical,
+            "FIELD_CODE_DDE",
+            field_dde,
+            "word/",
+            "DDE/DDEAUTO field(s) present; they pull data from another application and can prompt recipients (targets not shown)".into(),
+            "含 DDE/DDEAUTO 域；会从其他应用拉取数据，并可能向接收方弹窗（不回显目标）".into(),
+            "unlink fields (select all, Ctrl+Shift+F9) or delete DDE fields before sending",
+            "发送前取消域链接（全选后 Ctrl+Shift+F9）或删除 DDE 域",
+        ));
+    }
+    if field_local > 0 {
+        f.push(finding(
+            Sev::Critical,
+            "FIELD_CODE_LOCAL_PATH",
+            field_local,
+            "word/",
+            "field code(s) point at a local file path (INCLUDETEXT/LINK/HYPERLINK etc.); your folder/user name can leak and content may be fetched on update (targets not shown)".into(),
+            "含指向本地文件路径的域代码（INCLUDETEXT/LINK/HYPERLINK 等）；可能泄漏目录/用户名，更新域时还会拉取内容（不回显目标）".into(),
+            "unlink fields (select all, Ctrl+Shift+F9) before sending, keeping only the visible result",
+            "发送前取消域链接（全选后 Ctrl+Shift+F9），只保留可见结果",
+        ));
+    }
+    if field_ext > 0 {
+        f.push(finding(
+            Sev::High,
+            "FIELD_CODE_EXTERNAL",
+            field_ext,
+            "word/",
+            "field code(s) fetch external content (INCLUDETEXT/INCLUDEPICTURE/LINK/DATABASE); recipients may be prompted or pull remote content on update (targets not shown)".into(),
+            "含拉取外部内容的域代码（INCLUDETEXT/INCLUDEPICTURE/LINK/DATABASE）；接收方更新域时可能被弹窗或拉取远程内容（不回显目标）".into(),
+            "unlink fields (select all, Ctrl+Shift+F9) before sending, keeping only the visible result",
+            "发送前取消域链接（全选后 Ctrl+Shift+F9），只保留可见结果",
+        ));
+    }
+    // Office add-ins (webextensions/): task-pane add-ins embedded in the
+    // document carry their store id and source location, and can load
+    // remote content when the file is opened. Count the add-in parts;
+    // fall back to the taskpanes container. Values are never echoed.
+    let web_ext = has(&|n| {
+        n.contains("webextensions/") && n.ends_with(".xml") && !n.ends_with("taskpanes.xml")
+    });
+    let web_ext = if web_ext > 0 {
+        web_ext
+    } else {
+        has(&|n| n.contains("webextensions/") && n.ends_with("taskpanes.xml"))
+    };
+    if web_ext > 0 {
+        f.push(finding(
+            Sev::Warn,
+            "WEB_EXTENSION",
+            web_ext,
+            "webextensions/",
+            "Office add-in (web extension) part(s) present; add-in identity/source travels with the file and it may load remote content on open (values not shown)".into(),
+            "含 Office 加载项（web extension）部件；加载项身份/来源会随文件发出，打开时还可能加载远程内容（不回显具体值）".into(),
+            "remove embedded add-ins you do not intend to share (Insert > My Add-ins)",
+            "删除不打算分享的内嵌加载项（插入 > 我的加载项）",
+        ));
+    }
+    // Protection password hashes (sheet/workbook/document/presentation
+    // protection): sheet and document protection is not encryption — the
+    // password hash travels with the file, legacy hashes are trivially
+    // crackable, and protection can simply be stripped. Only elements
+    // that actually carry a hash/password are counted; a password-free
+    // protection shell is not a finding. Hashes are never echoed.
+    let mut protection_hashes = 0usize;
+    for (name, xml) in parts {
+        let markers: &[&str] = if name == "xl/workbook.xml" {
+            &["<workbookProtection"]
+        } else if name.starts_with("xl/worksheets/") {
+            &["<sheetProtection"]
+        } else if name == "word/settings.xml" {
+            &["<w:documentProtection", "<w:writeProtection"]
+        } else if name == "ppt/presentation.xml" {
+            &["<p:modifyVerifier"]
+        } else {
+            continue;
+        };
+        for marker in markers {
+            let mut rest = xml.as_str();
+            while let Some(i) = rest.find(marker) {
+                let after = &rest[i..];
+                let head = &after[..after.find('>').unwrap_or(after.len().min(600))];
+                let lower = head.to_ascii_lowercase();
+                if lower.contains("password") || lower.contains("hash") {
+                    protection_hashes += 1;
+                }
+                rest = &after[marker.len()..];
+            }
+        }
+    }
+    if protection_hashes > 0 {
+        f.push(finding(
+            Sev::Warn,
+            "PROTECTION_HASH",
+            protection_hashes,
+            "workbook/worksheets/settings/presentation",
+            "protection password hash(es) present; sheet/document protection is not encryption, the hash travels with the file and can be cracked or stripped (values not shown)".into(),
+            "含保护密码哈希；工作表/文档保护不是加密，哈希会随文件发出，可被破解或直接移除（不回显具体值）".into(),
+            "do not rely on sheet/document protection to hide content; delete what should not travel, or encrypt the file itself",
+            "不要靠工作表/文档保护藏内容；删除不应发出的内容，或对文件本身加密",
+        ));
+    }
+
     // External relationships: classify, never echo the target.
     let (mut ext_local, mut ext_other) = (0usize, 0usize);
     for (name, xml) in parts {
@@ -1185,7 +1356,9 @@ Checks (read-only, sensitive values are never echoed):
   Word document variables, Excel revision logs, Word glossary/building
   blocks, printer settings, digital signatures, PowerPoint custom tags,
   Word mail-merge data sources (embedded passwords), chart data caches,
-  embedded fonts, custom UI parts, Excel file-sharing identity.
+  embedded fonts, custom UI parts, Excel file-sharing identity, Word field
+  codes fetching external/local content (incl. DDE), Office add-ins
+  (webextensions), protection password hashes.
 
 Exit codes: 0 = nothing at/above --fail-on (default high), 1 = findings block sending,
 2 = usage error or unsupported file. PDF and legacy .doc/.xls/.ppt are not checked.
@@ -1872,6 +2045,135 @@ mod tests {
         )]);
         let r = analyze(&n, &p).unwrap();
         assert!(!r.findings.iter().any(|x| x.code == "FILE_SHARING_IDENTITY"));
+    }
+
+    #[test]
+    fn field_codes_classified_never_echoed() {
+        // Field targets live in the instruction text, not .rels. A web
+        // hyperlink and a PAGE field are not findings; https must not be
+        // misread as a drive path.
+        let (n, p) = parts(&[
+            (
+                "word/document.xml",
+                "<w:document>\
+                 <w:instrText> INCLUDETEXT \"C:\\\\Users\\\\secret\\\\appendix.docx\" </w:instrText>\
+                 <w:instrText> DDEAUTO c:\\\\secret\\\\app.exe topic </w:instrText>\
+                 <w:instrText> HYPERLINK \"https://example.com/page\" </w:instrText>\
+                 <w:instrText> PAGE </w:instrText>\
+                 <w:fldSimple w:instr=\" INCLUDEPICTURE &quot;https://example.com/secret.png&quot; \"/>\
+                 </w:document>",
+            ),
+            (
+                "word/header1.xml",
+                "<w:hdr><w:instrText> HYPERLINK \"file:///C:/Users/secret/cost.xlsx\" </w:instrText></w:hdr>",
+            ),
+        ]);
+        let r = analyze(&n, &p).unwrap();
+        for (code, sev, count) in [
+            ("FIELD_CODE_DDE", Sev::Critical, 1),
+            ("FIELD_CODE_LOCAL_PATH", Sev::Critical, 2),
+            ("FIELD_CODE_EXTERNAL", Sev::High, 1),
+        ] {
+            let x = r.findings.iter().find(|x| x.code == code).unwrap();
+            assert_eq!(x.sev, sev, "{code}");
+            assert_eq!(x.count, count, "{code}");
+            for canary in ["secret", "appendix.docx", "example.com"] {
+                assert!(!x.en.contains(canary) && !x.zh.contains(canary), "{code}");
+            }
+        }
+    }
+
+    #[test]
+    fn web_extensions_warn_never_echoed() {
+        let (n, p) = parts(&[
+            ("xl/workbook.xml", "<workbook/>"),
+            ("webextensions/taskpanes.xml", "<taskpanes/>"),
+            (
+                "webextensions/webextension1.xml",
+                "<webExtension><store>secret-store</store><sourceLocation>https://secret.example.com/app</sourceLocation></webExtension>",
+            ),
+        ]);
+        let r = analyze(&n, &p).unwrap();
+        let x = r
+            .findings
+            .iter()
+            .find(|x| x.code == "WEB_EXTENSION")
+            .unwrap();
+        assert_eq!(x.count, 1);
+        assert_eq!(x.sev, Sev::Warn);
+        assert!(!x.en.contains("secret") && !x.zh.contains("secret"));
+
+        // A lone taskpanes container still counts once.
+        let (n, p) = parts(&[
+            ("word/document.xml", "<w:document/>"),
+            ("webextensions/taskpanes.xml", "<taskpanes/>"),
+        ]);
+        let r = analyze(&n, &p).unwrap();
+        assert_eq!(
+            r.findings
+                .iter()
+                .find(|x| x.code == "WEB_EXTENSION")
+                .unwrap()
+                .count,
+            1
+        );
+    }
+
+    #[test]
+    fn protection_hashes_warn_never_echoed() {
+        // Protection is not encryption: the hash travels and can be
+        // cracked or stripped. A password-free protection shell is not
+        // a finding.
+        let (n, p) = parts(&[
+            (
+                "xl/workbook.xml",
+                "<workbook><workbookProtection workbookPassword=\"SECRETHASH1\"/></workbook>",
+            ),
+            (
+                "xl/worksheets/sheet1.xml",
+                "<worksheet><sheetProtection sheet=\"1\" password=\"SECRETHASH2\"/></worksheet>",
+            ),
+            (
+                "xl/worksheets/sheet2.xml",
+                "<worksheet><sheetProtection sheet=\"1\"/></worksheet>",
+            ),
+        ]);
+        let r = analyze(&n, &p).unwrap();
+        let x = r
+            .findings
+            .iter()
+            .find(|x| x.code == "PROTECTION_HASH")
+            .unwrap();
+        assert_eq!(x.count, 2);
+        assert_eq!(x.sev, Sev::Warn);
+        assert!(!x.en.contains("SECRETHASH") && !x.zh.contains("SECRETHASH"));
+
+        for (main, settings_name, settings) in [
+            (
+                "word/document.xml",
+                "word/settings.xml",
+                "<w:settings><w:documentProtection w:edit=\"readOnly\" w:hash=\"SECRETHASH3\"/></w:settings>",
+            ),
+            (
+                "ppt/presentation.xml",
+                "ppt/presentation.xml",
+                "<p:presentation><p:modifyVerifier hash=\"SECRETHASH4\"/></p:presentation>",
+            ),
+        ] {
+            let (n, p) = if main == settings_name {
+                parts(&[(main, settings)])
+            } else {
+                parts(&[(main, "<root/>"), (settings_name, settings)])
+            };
+            let r = analyze(&n, &p).unwrap();
+            let x = r
+                .findings
+                .iter()
+                .find(|x| x.code == "PROTECTION_HASH")
+                .unwrap();
+            assert_eq!(x.count, 1);
+            assert!(!x.en.contains("SECRETHASH"));
+        }
     }
 
     #[test]

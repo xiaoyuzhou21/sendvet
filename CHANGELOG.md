@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.8] - 2026-12-27
+
+### Added
+
+- Word field-code check (`word/*.xml` `w:instrText` / `w:fldSimple`):
+  `INCLUDETEXT`/`INCLUDEPICTURE`/`LINK`/`DATABASE` fields fetch external
+  content on update and their targets live in the instruction text, not
+  in `.rels`, so the external-link check never saw them (`high`, or
+  `critical` when the target is a local path). `DDE`/`DDEAUTO` fields are
+  `critical`. A web `HYPERLINK` field and ordinary fields (PAGE, TOC)
+  are not findings; targets are never shown.
+- Office add-in check (`webextensions/`, `warn`): embedded task-pane
+  add-ins carry their store id and source location and may load remote
+  content on open. Values are never shown.
+- Protection password-hash check (`warn`): sheet/workbook/document/
+  presentation protection is not encryption — the password hash travels
+  with the file and can be cracked or stripped. A password-free
+  protection shell is not a finding; hashes are never shown.
+- 3 new unit tests (30 total), including canary tests proving field
+  targets, add-in sources, and protection hashes never reach the report,
+  and that `https://` is not misread as a local drive path.
+
 ## [0.1.7] - 2026-12-27
 
 ### Added
