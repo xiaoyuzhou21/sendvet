@@ -108,7 +108,7 @@ JSON shape (real, from the bundled example):
 
 ```json
 {
-  "tool": "sendvet", "version": "0.1.15",
+  "tool": "sendvet", "version": "0.1.16",
   "file": "examples/leaky-deck.pptx", "kind": "pptx", "parts": 6, "verdict": "do-not-send",
   "findings": [
     {"severity": "high", "code": "SPEAKER_NOTES", "count": 1, "location": "ppt/notesSlides/", "message": "speaker notes present; your talk track travels with the deck", "message_zh": "含演讲者备注，你的讲稿会随演示文件发出", "fix": "send a notes-free copy if notes are private", "fix_zh": "备注私密时发送无备注副本"}

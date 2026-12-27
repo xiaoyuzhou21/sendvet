@@ -1,4 +1,4 @@
-[简体中文](README.zh-CN.md) | English
+**🌐 语言 / Language：[简体中文](README.zh-CN.md) | English**
 
 # sendvet
 
@@ -150,8 +150,11 @@ sendvet check <file.docx|file.xlsx|file.pptx> [--json] [--fail-on warn|high|crit
   `1`. The default is `high`, so warnings are reported but do not fail the
   check. Use `--fail-on warn` for a strict pre-send gate, or
   `--fail-on critical` to only block on the most serious findings.
-- `--lang en|zh` — language of the human-readable report (default: `en`).
-  JSON reports always carry both `message`/`fix` and `message_zh`/`fix_zh`.
+- `--lang en|zh` — interface language for help, the human-readable report
+  and errors; may appear anywhere (including next to `--help`). Default:
+  follow the locale (`LC_ALL` > `LC_MESSAGES` > `LANG`; a value containing
+  `zh` means Chinese, otherwise English). JSON field names stay English;
+  reports always carry both `message`/`fix` and `message_zh`/`fix_zh`.
 
 ### Example (real output, bundled example)
 
@@ -180,7 +183,7 @@ $ sendvet check examples/leaky-deck.pptx --json
 
 ```json
 {
-  "tool": "sendvet", "version": "0.1.15",
+  "tool": "sendvet", "version": "0.1.16",
   "file": "examples/leaky-deck.pptx", "kind": "pptx", "parts": 6, "verdict": "do-not-send",
   "findings": [
     {"severity": "high", "code": "HIDDEN_SLIDE", "count": 1, "location": "ppt/slides/", "message": "hidden slide(s) present", "message_zh": "含隐藏幻灯片", "fix": "delete hidden slides you do not intend to share", "fix_zh": "删除不打算分享的隐藏幻灯片"},
@@ -227,22 +230,22 @@ your responsibility, and no checker can know what you meant to share.
 
 ## Install
 
-Prebuilt binaries for v0.1.15 are on
-[GitHub Releases](https://github.com/xiaoyuzhou21/sendvet/releases/tag/v0.1.15):
+Prebuilt binaries for v0.1.16 are on
+[GitHub Releases](https://github.com/xiaoyuzhou21/sendvet/releases/tag/v0.1.16):
 
 | Platform | Download |
 | --- | --- |
-| Linux x86_64 | [sendvet-v0.1.15-linux-x86_64.tar.gz](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.15/sendvet-v0.1.15-linux-x86_64.tar.gz) |
-| Linux arm64 | [sendvet-v0.1.15-linux-arm64.tar.gz](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.15/sendvet-v0.1.15-linux-arm64.tar.gz) |
-| macOS arm64 (Apple Silicon) | [sendvet-v0.1.15-macos-arm64.tar.gz](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.15/sendvet-v0.1.15-macos-arm64.tar.gz) |
-| macOS x86_64 (Intel) | [sendvet-v0.1.15-macos-x86_64.tar.gz](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.15/sendvet-v0.1.15-macos-x86_64.tar.gz) |
-| Windows x86_64 | [sendvet-v0.1.15-windows-x86_64.zip](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.15/sendvet-v0.1.15-windows-x86_64.zip) (contains `sendvet.exe`) |
-| Offline demo page | [sendvet-demo.html](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.15/sendvet-demo.html) |
-| Checksums | [SHA256SUMS.txt](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.15/SHA256SUMS.txt) (covers all assets above) |
+| Linux x86_64 | [sendvet-v0.1.16-linux-x86_64.tar.gz](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.16/sendvet-v0.1.16-linux-x86_64.tar.gz) |
+| Linux arm64 | [sendvet-v0.1.16-linux-arm64.tar.gz](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.16/sendvet-v0.1.16-linux-arm64.tar.gz) |
+| macOS arm64 (Apple Silicon) | [sendvet-v0.1.16-macos-arm64.tar.gz](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.16/sendvet-v0.1.16-macos-arm64.tar.gz) |
+| macOS x86_64 (Intel) | [sendvet-v0.1.16-macos-x86_64.tar.gz](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.16/sendvet-v0.1.16-macos-x86_64.tar.gz) |
+| Windows x86_64 | [sendvet-v0.1.16-windows-x86_64.zip](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.16/sendvet-v0.1.16-windows-x86_64.zip) (contains `sendvet.exe`) |
+| Offline demo page | [sendvet-demo.html](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.16/sendvet-demo.html) |
+| Checksums | [SHA256SUMS.txt](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.16/SHA256SUMS.txt) (covers all assets above) |
 
 Each archive contains the `sendvet` binary (`sendvet.exe` on Windows) and the
-MIT `LICENSE`. On Linux/macOS: `tar -xzf sendvet-v0.1.15-<platform>.tar.gz`,
-then run `./sendvet-v0.1.15-<platform>/sendvet check <file>`. On Windows, unzip
+MIT `LICENSE`. On Linux/macOS: `tar -xzf sendvet-v0.1.16-<platform>.tar.gz`,
+then run `./sendvet-v0.1.16-<platform>/sendvet check <file>`. On Windows, unzip
 and run `sendvet.exe check <file>`. Verify downloads with
 `sha256sum -c SHA256SUMS.txt` (macOS: `shasum -a 256 -c SHA256SUMS.txt`).
 Binaries are not code-signed: macOS may quarantine the download (clear it

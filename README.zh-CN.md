@@ -1,4 +1,4 @@
-简体中文 | [English](README.md)
+**🌐 语言 / Language：简体中文 | [English](README.md)**
 
 # sendvet
 
@@ -146,25 +146,27 @@ sendvet check <file.docx|file.xlsx|file.pptx> [--json] [--fail-on warn|high|crit
 - `--fail-on warn|high|critical` —— 使退出码为 `1` 的最低级别。默认
   `high`，即 warn 会被报告但不拦截。严格的发送前闸门可用
   `--fail-on warn`；只拦截最严重问题可用 `--fail-on critical`。
-- `--lang en|zh` —— 人读报告的语言（默认 `en`；中文报告加 `--lang zh`）。
-  JSON 报告始终同时带 `message`/`fix` 与 `message_zh`/`fix_zh`。
+- `--lang en|zh` —— 界面语言（help、人类报告、错误信息），可出现在任意
+  位置（含 `--help` 旁）。默认跟随 locale（`LC_ALL` > `LC_MESSAGES` >
+  `LANG`，首个非空值含 `zh` 为中文，否则英文）。JSON 字段名保持英文；
+  报告始终同时带 `message`/`fix` 与 `message_zh`/`fix_zh`。
 
 ### 示例（真实输出，自带样例）
 
 ```console
 $ sendvet check examples/evil-quote.xlsx --lang zh
-sendvet 检查 examples/evil-quote.xlsx（xlsx，7 个部件）
-✗ [critical] EXTERNAL_LOCAL_PATH ×1 — 外部链接指向本地文件路径，可能泄漏你的目录/用户名
-✗ [critical] PIVOT_CACHE ×1 — 含数据透视表缓存记录；即使源表已删，原始行可能仍在文件里
-✗ [critical] VERY_HIDDEN_SHEET ×1 — 含 veryHidden 工作表；界面里看不见，但接收方完全可读
-✗ [high] COMMENTS ×1 — 含批注部件（含现代 threaded comments 线程批注），审阅批注会随文件发出
-✗ [high] HIDDEN_ROWS_COLS ×2 — 1 行、1 列被隐藏，数值仍会随文件发出
-✗ [high] HIDDEN_SHEET ×1 — 含隐藏工作表
-! [warn] METADATA ×1 — 含文档元数据（author），不回显具体值
-结论: do-not-send
+sendvet 体检报告 examples/evil-quote.xlsx（xlsx，7 个部件）
+✗ [严重] EXTERNAL_LOCAL_PATH ×1 — 外部链接指向本地文件路径，可能泄漏你的目录/用户名
+✗ [严重] PIVOT_CACHE ×1 — 含数据透视表缓存记录；即使源表已删，原始行可能仍在文件里
+✗ [严重] VERY_HIDDEN_SHEET ×1 — 含 veryHidden 工作表；界面里看不见，但接收方完全可读
+✗ [高] COMMENTS ×1 — 含批注部件（含现代 threaded comments 线程批注），审阅批注会随文件发出
+✗ [高] HIDDEN_ROWS_COLS ×2 — 1 行、1 列被隐藏，数值仍会随文件发出
+✗ [高] HIDDEN_SHEET ×1 — 含隐藏工作表
+! [警告] METADATA ×1 — 含文档元数据（作者），不回显具体值
+结论: 不要发送（do-not-send）
 ```
 
-注意输出里**没有**批注原文、隐藏表内容、本地路径和作者名。发现项只带类型、数量和位置。（每项下还有修法提示，此处省略。）
+注意输出里**没有**批注原文、隐藏表内容、本地路径和作者名。发现项只带类型、数量和位置。（每项下还有修复建议，此处省略。）
 
 ### JSON 报告
 
@@ -174,7 +176,7 @@ $ sendvet check examples/leaky-deck.pptx --json
 
 ```json
 {
-  "tool": "sendvet", "version": "0.1.15",
+  "tool": "sendvet", "version": "0.1.16",
   "file": "examples/leaky-deck.pptx", "kind": "pptx", "parts": 6, "verdict": "do-not-send",
   "findings": [
     {"severity": "high", "code": "HIDDEN_SLIDE", "count": 1, "location": "ppt/slides/", "message": "hidden slide(s) present", "message_zh": "含隐藏幻灯片", "fix": "delete hidden slides you do not intend to share", "fix_zh": "删除不打算分享的隐藏幻灯片"},
@@ -222,22 +224,22 @@ fi
 
 ## 安装
 
-v0.1.15 预编译二进制在
-[GitHub Releases](https://github.com/xiaoyuzhou21/sendvet/releases/tag/v0.1.15)：
+v0.1.16 预编译二进制在
+[GitHub Releases](https://github.com/xiaoyuzhou21/sendvet/releases/tag/v0.1.16)：
 
 | 平台 | 下载 |
 | --- | --- |
-| Linux x86_64 | [sendvet-v0.1.15-linux-x86_64.tar.gz](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.15/sendvet-v0.1.15-linux-x86_64.tar.gz) |
-| Linux arm64 | [sendvet-v0.1.15-linux-arm64.tar.gz](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.15/sendvet-v0.1.15-linux-arm64.tar.gz) |
-| macOS arm64（Apple Silicon） | [sendvet-v0.1.15-macos-arm64.tar.gz](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.15/sendvet-v0.1.15-macos-arm64.tar.gz) |
-| macOS x86_64（Intel） | [sendvet-v0.1.15-macos-x86_64.tar.gz](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.15/sendvet-v0.1.15-macos-x86_64.tar.gz) |
-| Windows x86_64 | [sendvet-v0.1.15-windows-x86_64.zip](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.15/sendvet-v0.1.15-windows-x86_64.zip)（含 `sendvet.exe`） |
-| 离线演示页 | [sendvet-demo.html](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.15/sendvet-demo.html) |
-| 校验和 | [SHA256SUMS.txt](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.15/SHA256SUMS.txt)（覆盖以上全部资产） |
+| Linux x86_64 | [sendvet-v0.1.16-linux-x86_64.tar.gz](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.16/sendvet-v0.1.16-linux-x86_64.tar.gz) |
+| Linux arm64 | [sendvet-v0.1.16-linux-arm64.tar.gz](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.16/sendvet-v0.1.16-linux-arm64.tar.gz) |
+| macOS arm64（Apple Silicon） | [sendvet-v0.1.16-macos-arm64.tar.gz](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.16/sendvet-v0.1.16-macos-arm64.tar.gz) |
+| macOS x86_64（Intel） | [sendvet-v0.1.16-macos-x86_64.tar.gz](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.16/sendvet-v0.1.16-macos-x86_64.tar.gz) |
+| Windows x86_64 | [sendvet-v0.1.16-windows-x86_64.zip](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.16/sendvet-v0.1.16-windows-x86_64.zip)（含 `sendvet.exe`） |
+| 离线演示页 | [sendvet-demo.html](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.16/sendvet-demo.html) |
+| 校验和 | [SHA256SUMS.txt](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.16/SHA256SUMS.txt)（覆盖以上全部资产） |
 
 每个压缩包含 `sendvet` 二进制（Windows 为 `sendvet.exe`）和 MIT
-`LICENSE`。Linux/macOS：`tar -xzf sendvet-v0.1.15-<平台>.tar.gz` 后运行
-`./sendvet-v0.1.15-<平台>/sendvet check <文件>`；Windows 解压后运行
+`LICENSE`。Linux/macOS：`tar -xzf sendvet-v0.1.16-<平台>.tar.gz` 后运行
+`./sendvet-v0.1.16-<平台>/sendvet check <文件>`；Windows 解压后运行
 `sendvet.exe check <文件>`。下载校验：
 `sha256sum -c SHA256SUMS.txt`（macOS 用 `shasum -a 256 -c SHA256SUMS.txt`）。
 二进制未做代码签名：macOS 可能隔离下载文件（被 Gatekeeper 拦时用

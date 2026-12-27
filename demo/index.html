@@ -42,6 +42,7 @@ button{font:inherit;color:inherit;cursor:pointer}
 .logo svg{width:26px;height:26px}
 .wordmark{font-size:23px;font-weight:800;letter-spacing:.2px;line-height:1}
 .wordmark small{display:block;margin-top:5px;font-size:12px;font-weight:600;color:var(--muted);letter-spacing:.14em}
+.lang-btn{flex:0 0 auto;font-size:12.5px;font-weight:700;color:#cfe0ff;background:rgba(255,255,255,.06);border:1px solid var(--line);padding:6px 12px;border-radius:999px;white-space:nowrap}
 .pill{margin-left:auto;flex:0 0 auto;font-size:11.5px;font-weight:700;color:#cfe0ff;
   border:1px solid rgba(94,168,255,.4);background:rgba(94,168,255,.12);
   padding:6px 10px;border-radius:999px;white-space:nowrap}
@@ -210,25 +211,26 @@ footer .slogan{font-size:15px;font-weight:800;color:var(--muted)}
           <circle cx="12" cy="11" r="3.1"/><path d="M14.3 13.3L17 16"/>
         </svg>
       </div>
-      <div class="wordmark">sendvet<small>OFFICE 发送前体检</small></div>
-      <span class="pill">离线演示</span>
+      <div class="wordmark">sendvet<small data-i18n="wordmark-sub">OFFICE 发送前体检</small></div>
+      <span class="pill" data-i18n="pill">离线演示</span>
+      <button class="lang-btn" id="lang-toggle" type="button">English</button>
     </div>
 
-    <h1>你以为删了，<br><span class="hl">其实还在。</span></h1>
-    <p class="lede">报价单发出去之前，里面可能还藏着<b>成本表、底价修订、内部批注</b>——
+    <h1 data-i18n="h1">你以为删了，<br><span class="hl">其实还在。</span></h1>
+    <p class="lede" data-i18n="lede">报价单发出去之前，里面可能还藏着<b>成本表、底价修订、内部批注</b>——
       表面看不见，文件里却原封不动。<b>sendvet</b> 在发送前把 Word / Excel / PPT
       翻个底朝天，只报「有什么、在哪」，<b>绝不回显敏感值本身</b>。</p>
 
     <div class="badges" aria-label="产品特点">
-      <span>只读检查，不改原文件</span>
-      <span>不回显敏感值</span>
-      <span>JSON + 退出码过闸</span>
-      <span>本地运行，不上传</span>
+      <span data-i18n="badge1">只读检查，不改原文件</span>
+      <span data-i18n="badge2">不回显敏感值</span>
+      <span data-i18n="badge3">JSON + 退出码过闸</span>
+      <span data-i18n="badge4">本地运行，不上传</span>
     </div>
 
     <div class="term" aria-label="命令行示例">
-      <div class="term-bar"><span class="dot" style="background:#ff5a6a"></span><span class="dot" style="background:#ffb224"></span><span class="dot" style="background:#2fd68a"></span><span style="margin-left:6px">终端</span></div>
-<pre><span class="prompt">$</span> <span class="cmd">sendvet check 报价单.xlsx</span>
+      <div class="term-bar"><span class="dot" style="background:#ff5a6a"></span><span class="dot" style="background:#ffb224"></span><span class="dot" style="background:#2fd68a"></span><span style="margin-left:6px" data-i18n="term-label">终端</span></div>
+<pre data-i18n="term"><span class="prompt">$</span> <span class="cmd">sendvet check 报价单.xlsx</span>
 <span class="r">🔴 拦截</span>  veryHidden 隐藏表 ×1 · 未接受修订 ×3 · 批注 ×2
 <span class="y">🟡 警告</span>  外部链接含本地路径 · 作者信息残留
 <span class="dim">敏感值已打码 · 原文件未修改 · exit 1</span></pre>
@@ -237,40 +239,40 @@ footer .slogan{font-size:15px;font-weight:800;color:var(--muted)}
 
   <!-- ===== samples ===== -->
   <section aria-labelledby="samples-h">
-    <p class="kicker">一键样例</p>
-    <h2 id="samples-h">点一个，看看会查出什么</h2>
-    <p class="sub">以下报告由本页 JS 在浏览器内模拟生成，<b style="color:var(--amber)">全部是演示数据</b>，
+    <p class="kicker" data-i18n="samples-kicker">一键样例</p>
+    <h2 id="samples-h" data-i18n="samples-h">点一个，看看会查出什么</h2>
+    <p class="sub" data-i18n="samples-sub">以下报告由本页 JS 在浏览器内模拟生成，<b style="color:var(--amber)">全部是演示数据</b>，
       不对应任何真实文件；真实检查请用 sendvet 命令行在本机运行。</p>
 
     <div class="samples" role="group" aria-label="演示样例">
       <button class="sample" type="button" data-sample="quote" aria-pressed="false">
         <span class="file-ico xls">XLSX</span>
         <span>
-          <h3>① 表面干净的报价单</h3>
-          <p>发给客户前看着没问题——点开看看里面藏了什么。</p>
+          <h3 data-i18n="sample-quote-h">① 表面干净的报价单</h3>
+          <p data-i18n="sample-quote-p">发给客户前看着没问题——点开看看里面藏了什么。</p>
         </span>
-        <span class="go">体检 →</span>
+        <span class="go" data-i18n="go">体检 →</span>
       </button>
       <button class="sample" type="button" data-sample="clean" aria-pressed="false">
         <span class="file-ico doc">DOCX</span>
         <span>
-          <h3>② 干净文件</h3>
-          <p>该清的都清了。这样的文件，sendvet 直接放行。</p>
+          <h3 data-i18n="sample-clean-h">② 干净文件</h3>
+          <p data-i18n="sample-clean-p">该清的都清了。这样的文件，sendvet 直接放行。</p>
         </span>
-        <span class="go">体检 →</span>
+        <span class="go" data-i18n="go">体检 →</span>
       </button>
       <button class="sample" type="button" data-sample="ppt" aria-pressed="false">
         <span class="file-ico ppt">PPTX</span>
         <span>
-          <h3>③ 路演 PPT</h3>
-          <p>幻灯片很漂亮，可演讲者备注里写了不该说的话。</p>
+          <h3 data-i18n="sample-ppt-h">③ 路演 PPT</h3>
+          <p data-i18n="sample-ppt-p">幻灯片很漂亮，可演讲者备注里写了不该说的话。</p>
         </span>
-        <span class="go">体检 →</span>
+        <span class="go" data-i18n="go">体检 →</span>
       </button>
     </div>
 
     <div class="report" id="report" aria-live="polite">
-      <div class="empty" id="report-empty">
+      <div class="empty" id="report-empty" data-i18n="report-empty">
         <span class="big" aria-hidden="true">🩺</span>
         还没开始体检。<br>点上面任意一个样例，报告会出现在这里。
       </div>
@@ -278,7 +280,7 @@ footer .slogan{font-size:15px;font-weight:800;color:var(--muted)}
         <div class="report-head">
           <div class="report-title">
             <h3 id="r-file"></h3>
-            <span class="demo-tag">演示数据</span>
+            <span class="demo-tag" data-i18n="demo-tag">演示数据</span>
           </div>
           <div class="report-meta" id="r-meta"></div>
         </div>
@@ -290,21 +292,21 @@ footer .slogan{font-size:15px;font-weight:800;color:var(--muted)}
             <span><h4 id="r-verdict-title"></h4><p id="r-verdict-desc"></p></span>
           </div>
           <div class="counts">
-            <div class="count c-red"><b id="n-red">0</b><span>🔴 拦截项</span></div>
-            <div class="count c-amber"><b id="n-amber">0</b><span>🟡 警告项</span></div>
-            <div class="count c-green"><b id="n-green">0</b><span>🟢 已通过</span></div>
+            <div class="count c-red"><b id="n-red">0</b><span data-i18n="count-red">🔴 拦截项</span></div>
+            <div class="count c-amber"><b id="n-amber">0</b><span data-i18n="count-amber">🟡 警告项</span></div>
+            <div class="count c-green"><b id="n-green">0</b><span data-i18n="count-green">🟢 已通过</span></div>
           </div>
           <div class="findings" id="r-findings"></div>
           <div class="report-foot">
             <div class="exit-row">
-              <span>给 AI agent / 脚本过闸：</span>
+              <span data-i18n="exit-label">给 AI agent / 脚本过闸：</span>
               <span class="exit-code" id="r-exit"></span>
               <span id="r-exit-note"></span>
             </div>
-            <button class="json-btn" type="button" id="json-toggle" aria-expanded="false">{ } 查看 JSON 报告（演示）</button>
+            <button class="json-btn" type="button" id="json-toggle" aria-expanded="false" data-i18n="json-toggle">{ } 查看 JSON 报告（演示）</button>
             <div class="json-box" id="json-box">
               <pre id="json-pre"></pre>
-              <button class="copy-btn" type="button" id="json-copy">复制 JSON</button>
+              <button class="copy-btn" type="button" id="json-copy" data-i18n="json-copy">复制 JSON</button>
             </div>
           </div>
         </div>
@@ -314,68 +316,68 @@ footer .slogan{font-size:15px;font-weight:800;color:var(--muted)}
 
   <!-- ===== checklist ===== -->
   <section aria-labelledby="checks-h">
-    <p class="kicker">查什么</p>
-    <h2 id="checks-h">看不见，但还在的东西</h2>
-    <p class="sub">这些内容在正常打开文件时几乎不会露面，收件人却能轻易翻出来——
+    <p class="kicker" data-i18n="checks-kicker">查什么</p>
+    <h2 id="checks-h" data-i18n="checks-h">看不见，但还在的东西</h2>
+    <p class="sub" data-i18n="checks-sub">这些内容在正常打开文件时几乎不会露面，收件人却能轻易翻出来——
       甚至不用翻，转发、另存、解包就全暴露了。</p>
     <div class="checks">
-      <div class="check"><span class="ci" aria-hidden="true">🫥</span><h3>veryHidden 隐藏表</h3><p>Excel 里连「取消隐藏」菜单都看不到的表，成本、底价常藏这里。</p></div>
-      <div class="check"><span class="ci" aria-hidden="true">✏️</span><h3>未接受的修订</h3><p>删掉的旧价格、改过的条款，只要没接受修订就还在文件里。</p></div>
-      <div class="check"><span class="ci" aria-hidden="true">💬</span><h3>批注（含线程批注）</h3><p>「这家可以再压一压」之类的内部讨论，跟着文件一起发走；现代 threaded comments 和批注作者身份也查。</p></div>
-      <div class="check"><span class="ci" aria-hidden="true">🎤</span><h3>演讲者备注</h3><p>PPT 备注里的谈判底线、未公开数字，收件人一键可见。</p></div>
-      <div class="check"><span class="ci" aria-hidden="true">🎞️</span><h3>隐藏幻灯片</h3><p>放映时不显示，不代表不存在——备份页、旧方案都在。</p></div>
-      <div class="check"><span class="ci" aria-hidden="true">🗄️</span><h3>PivotCache 原始数据</h3><p>透视表只露汇总，缓存里却存着全量明细行。</p></div>
-      <div class="check"><span class="ci" aria-hidden="true">🔗</span><h3>外部链接与本地路径</h3><p>链接目标暴露你的目录结构、用户名甚至服务器地址。</p></div>
-      <div class="check"><span class="ci" aria-hidden="true">⚙️</span><h3>宏</h3><p>VBA 宏可能含内部逻辑、接口地址，也会触发对方安全拦截。</p></div>
-      <div class="check"><span class="ci" aria-hidden="true">📎</span><h3>嵌入对象</h3><p>嵌进去的整份表格/文档，双击就能打开原件。</p></div>
-      <div class="check"><span class="ci" aria-hidden="true">👤</span><h3>作者信息</h3><p>作者、最后修改者、公司名、修订历史等元数据残留。</p></div>
-      <div class="check"><span class="ci" aria-hidden="true">🔌</span><h3>外部数据连接</h3><p>连数据库/网页的查询定义随文件发出，连接串里甚至可能内嵌密码。</p></div>
-      <div class="check"><span class="ci" aria-hidden="true">🏷️</span><h3>指向隐藏表的定义名称</h3><p>表藏起来了，名称却还指着它，隐藏数据按名就能取到。</p></div>
-      <div class="check"><span class="ci" aria-hidden="true">🧩</span><h3>ActiveX 控件</h3><p>活动内容和它的存储状态随文件发出，对方可能被提示启用。</p></div>
-      <div class="check"><span class="ci" aria-hidden="true">🗂️</span><h3>切片器缓存与文档变量</h3><p>切片器缓存里可能有未显示的值；Word 文档变量是模板悄悄写入的不可见名称/值。</p></div>
-      <div class="check"><span class="ci" aria-hidden="true">🕰️</span><h3>修订日志与构建基块</h3><p>Excel 修订日志存着旧值和修改者；Word 自动图文集在正文里看不见，却随文件发出。</p></div>
-      <div class="check"><span class="ci" aria-hidden="true">🧹</span><h3>删掉的还在包里</h3><p>已删除幻灯片/工作表的孤儿部件、删了文字却留在字符串表的共享字符串、工作簿保存来源的绝对路径——删了不等于没了。</p></div>
-      <div class="check"><span class="ci" aria-hidden="true">🧲</span><h3>域代码、加载项与保护哈希</h3><p>INCLUDETEXT/DDE 域会拉取外部或本地文件；内嵌 Office 加载项随文件走；工作表保护的密码哈希也可被破解——保护不是加密。</p></div>
-      <div class="check"><span class="ci" aria-hidden="true">🖨️</span><h3>打印机、签名、邮件合并与图表缓存</h3><p>打印机名、签名者身份、邮件合并数据源、图表精确数值缓存、嵌入字体——不起眼，但都随文件一起走。</p></div>
+      <div class="check"><span class="ci" aria-hidden="true">🫥</span><h3 data-i18n="check1-h">veryHidden 隐藏表</h3><p data-i18n="check1-p">Excel 里连「取消隐藏」菜单都看不到的表，成本、底价常藏这里。</p></div>
+      <div class="check"><span class="ci" aria-hidden="true">✏️</span><h3 data-i18n="check2-h">未接受的修订</h3><p data-i18n="check2-p">删掉的旧价格、改过的条款，只要没接受修订就还在文件里。</p></div>
+      <div class="check"><span class="ci" aria-hidden="true">💬</span><h3 data-i18n="check3-h">批注（含线程批注）</h3><p data-i18n="check3-p">「这家可以再压一压」之类的内部讨论，跟着文件一起发走；现代 threaded comments 和批注作者身份也查。</p></div>
+      <div class="check"><span class="ci" aria-hidden="true">🎤</span><h3 data-i18n="check4-h">演讲者备注</h3><p data-i18n="check4-p">PPT 备注里的谈判底线、未公开数字，收件人一键可见。</p></div>
+      <div class="check"><span class="ci" aria-hidden="true">🎞️</span><h3 data-i18n="check5-h">隐藏幻灯片</h3><p data-i18n="check5-p">放映时不显示，不代表不存在——备份页、旧方案都在。</p></div>
+      <div class="check"><span class="ci" aria-hidden="true">🗄️</span><h3 data-i18n="check6-h">PivotCache 原始数据</h3><p data-i18n="check6-p">透视表只露汇总，缓存里却存着全量明细行。</p></div>
+      <div class="check"><span class="ci" aria-hidden="true">🔗</span><h3 data-i18n="check7-h">外部链接与本地路径</h3><p data-i18n="check7-p">链接目标暴露你的目录结构、用户名甚至服务器地址。</p></div>
+      <div class="check"><span class="ci" aria-hidden="true">⚙️</span><h3 data-i18n="check8-h">宏</h3><p data-i18n="check8-p">VBA 宏可能含内部逻辑、接口地址，也会触发对方安全拦截。</p></div>
+      <div class="check"><span class="ci" aria-hidden="true">📎</span><h3 data-i18n="check9-h">嵌入对象</h3><p data-i18n="check9-p">嵌进去的整份表格/文档，双击就能打开原件。</p></div>
+      <div class="check"><span class="ci" aria-hidden="true">👤</span><h3 data-i18n="check10-h">作者信息</h3><p data-i18n="check10-p">作者、最后修改者、公司名、修订历史等元数据残留。</p></div>
+      <div class="check"><span class="ci" aria-hidden="true">🔌</span><h3 data-i18n="check11-h">外部数据连接</h3><p data-i18n="check11-p">连数据库/网页的查询定义随文件发出，连接串里甚至可能内嵌密码。</p></div>
+      <div class="check"><span class="ci" aria-hidden="true">🏷️</span><h3 data-i18n="check12-h">指向隐藏表的定义名称</h3><p data-i18n="check12-p">表藏起来了，名称却还指着它，隐藏数据按名就能取到。</p></div>
+      <div class="check"><span class="ci" aria-hidden="true">🧩</span><h3 data-i18n="check13-h">ActiveX 控件</h3><p data-i18n="check13-p">活动内容和它的存储状态随文件发出，对方可能被提示启用。</p></div>
+      <div class="check"><span class="ci" aria-hidden="true">🗂️</span><h3 data-i18n="check14-h">切片器缓存与文档变量</h3><p data-i18n="check14-p">切片器缓存里可能有未显示的值；Word 文档变量是模板悄悄写入的不可见名称/值。</p></div>
+      <div class="check"><span class="ci" aria-hidden="true">🕰️</span><h3 data-i18n="check15-h">修订日志与构建基块</h3><p data-i18n="check15-p">Excel 修订日志存着旧值和修改者；Word 自动图文集在正文里看不见，却随文件发出。</p></div>
+      <div class="check"><span class="ci" aria-hidden="true">🧹</span><h3 data-i18n="check16-h">删掉的还在包里</h3><p data-i18n="check16-p">已删除幻灯片/工作表的孤儿部件、删了文字却留在字符串表的共享字符串、工作簿保存来源的绝对路径——删了不等于没了。</p></div>
+      <div class="check"><span class="ci" aria-hidden="true">🧲</span><h3 data-i18n="check17-h">域代码、加载项与保护哈希</h3><p data-i18n="check17-p">INCLUDETEXT/DDE 域会拉取外部或本地文件；内嵌 Office 加载项随文件走；工作表保护的密码哈希也可被破解——保护不是加密。</p></div>
+      <div class="check"><span class="ci" aria-hidden="true">🖨️</span><h3 data-i18n="check18-h">打印机、签名、邮件合并与图表缓存</h3><p data-i18n="check18-p">打印机名、签名者身份、邮件合并数据源、图表精确数值缓存、嵌入字体——不起眼，但都随文件一起走。</p></div>
     </div>
   </section>
 
   <!-- ===== grades ===== -->
   <section aria-labelledby="grades-h">
-    <p class="kicker">红黄绿分级</p>
-    <h2 id="grades-h">人看颜色，机器看退出码</h2>
-    <p class="sub">同一份报告，两种读法：你一眼决定发不发；AI agent 和发送脚本靠
+    <p class="kicker" data-i18n="grades-kicker">红黄绿分级</p>
+    <h2 id="grades-h" data-i18n="grades-h">人看颜色，机器看退出码</h2>
+    <p class="sub" data-i18n="grades-sub">同一份报告，两种读法：你一眼决定发不发；AI agent 和发送脚本靠
       JSON + 退出码自动过闸，不用猜。</p>
     <div class="grades">
       <div class="grade g-red"><span class="g-dot" aria-hidden="true"></span>
-        <span><h3>🔴 拦截 · 先别发</h3>
-        <p>发现大概率泄密的内容（隐藏表、修订、备注…）。处理干净再发。
+        <span><h3 data-i18n="grade1-h">🔴 拦截 · 先别发</h3>
+        <p data-i18n="grade1-p">发现大概率泄密的内容（隐藏表、修订、备注…）。处理干净再发。
         退出码 <code>exit 1</code>，脚本应中止发送。</p></span></div>
       <div class="grade g-amber"><span class="g-dot" aria-hidden="true"></span>
-        <span><h3>🟡 警告 · 看一眼再发</h3>
-        <p>不一定泄密，但值得确认（作者信息、本地路径…）。
+        <span><h3 data-i18n="grade2-h">🟡 警告 · 看一眼再发</h3>
+        <p data-i18n="grade2-p">不一定泄密，但值得确认（作者信息、本地路径…）。
         默认不阻断（exit 0）；加 <code>--fail-on warn</code> 时 exit 1 阻断。</p></span></div>
       <div class="grade g-green"><span class="g-dot" aria-hidden="true"></span>
-        <span><h3>🟢 通过 · 放心发</h3>
-        <p>全部检查项干净。退出码 <code>exit 0</code>，自动流程直接放行。</p></span></div>
+        <span><h3 data-i18n="grade3-h">🟢 通过 · 放心发</h3>
+        <p data-i18n="grade3-p">全部检查项干净。退出码 <code>exit 0</code>，自动流程直接放行。</p></span></div>
     </div>
   </section>
 
   <!-- ===== local file ===== -->
   <section aria-labelledby="pick-h">
-    <p class="kicker">试试你的文件</p>
-    <h2 id="pick-h">选个文件看看（只看名字和大小）</h2>
+    <p class="kicker" data-i18n="pick-kicker">试试你的文件</p>
+    <h2 id="pick-h" data-i18n="pick-h">选个文件看看（只看名字和大小）</h2>
     <div class="picker">
       <span class="big" aria-hidden="true">📂</span>
-      <h3>本页不会读取文件内容</h3>
-      <p>出于演示页的定位，这里<b style="color:#fff">只显示文件名和大小，不解析、不上传</b>，
+      <h3 data-i18n="picker-h">本页不会读取文件内容</h3>
+      <p data-i18n="picker-p">出于演示页的定位，这里<b style="color:#fff">只显示文件名和大小，不解析、不上传</b>，
         断网也能用。真正的体检由 sendvet 在你本机只读完成。</p>
-      <label class="pick-btn" for="file-input">选择本地文件</label>
+      <label class="pick-btn" for="file-input" data-i18n="pick-btn">选择本地文件</label>
       <input type="file" id="file-input" accept=".docx,.xlsx,.pptx,.doc,.xls,.ppt,.xlsm,.docm,.pptm">
       <div class="picked" id="picked" aria-live="polite"></div>
     </div>
 
-    <div class="privacy">
+    <div class="privacy" data-i18n="privacy">
       <b>🔒 为什么可以放心：</b>sendvet 只读打开文件、不修改原件；
       报告只写「类型 + 位置 + 数量」，敏感值一律打码为
       <span class="redacted">已打码</span>，不会把底价、备注原文再抄一遍进日志；
@@ -383,7 +385,7 @@ footer .slogan{font-size:15px;font-weight:800;color:var(--muted)}
     </div>
   </section>
 
-  <footer>
+  <footer data-i18n="footer">
     <div class="slogan">sendvet · 你以为删了，其实还在。</div>
     Office 发送前泄密体检 · 本页为离线演示，报告均为演示数据<br>
     真实检查：<span style="font-family:ui-monospace,Menlo,Consolas,monospace">sendvet check &lt;文件&gt; --lang zh</span><br>
@@ -474,11 +476,213 @@ var SAMPLES = {
   }
 };
 
-var SCAN_STEPS = ["只读打开文件…","扫描隐藏表 / 隐藏页…","查修订与批注…","查备注与嵌入对象…","查链接、宏与元数据…","汇总分级…"];
+/* ---- language: Chinese by default, English via the toggle ---- */
+var LANG = "zh";
+function t(zhText, enText){ return LANG === "en" ? enText : zhText; }
+var currentKey = null;
+
+var I18N_EN = {
+  "wordmark-sub": "OFFICE PRE-SEND CHECK",
+  "pill": "Offline demo",
+  "h1": "You thought you deleted it.<br><span class=\"hl\">It is still in there.</span>",
+  "lede": "Before that quote goes out, the file may still hide the <b>cost sheet, floor-price revisions and internal comments</b> — invisible on the surface, untouched inside the file. <b>sendvet</b> turns Word / Excel / PPT inside out before you send, reports only \"what and where\", and <b>never echoes the sensitive values themselves</b>.",
+  "badge1": "Read-only, never modifies your file",
+  "badge2": "Sensitive values never echoed",
+  "badge3": "JSON + exit codes as a gate",
+  "badge4": "Runs locally, no upload",
+  "term-label": "Terminal",
+  "term": "<span class=\"prompt\">$</span> <span class=\"cmd\">sendvet check quote.xlsx</span>\n<span class=\"r\">🔴 Blocked</span>  veryHidden sheet ×1 · unaccepted revisions ×3 · comments ×2\n<span class=\"y\">🟡 Warning</span>  external link with a local path · author metadata left behind\n<span class=\"dim\">sensitive values redacted · original file untouched · exit 1</span>",
+  "samples-kicker": "ONE-CLICK SAMPLES",
+  "samples-h": "Tap one and see what turns up",
+  "samples-sub": "The reports below are simulated by this page's JS in your browser — <b style=\"color:var(--amber)\">all demo data</b>, not tied to any real file. For a real check, run the sendvet CLI on your own machine.",
+  "sample-quote-h": "① A quote that looks clean",
+  "sample-quote-p": "Looks fine before sending to the client — tap to see what is hiding inside.",
+  "sample-clean-h": "② A clean file",
+  "sample-clean-p": "Everything that should be cleared is cleared. sendvet lets this one through.",
+  "sample-ppt-h": "③ A pitch deck",
+  "sample-ppt-p": "The slides look great, but the speaker notes say things they should not.",
+  "go": "Check →",
+  "report-empty": "<span class=\"big\" aria-hidden=\"true\">🩺</span>\n        No check yet.<br>Tap any sample above and the report will appear here.",
+  "demo-tag": "Demo data",
+  "count-red": "🔴 Blocking",
+  "count-amber": "🟡 Warnings",
+  "count-green": "🟢 Passed",
+  "exit-label": "For AI agents / scripts as a gate:",
+  "json-toggle": "{ } View JSON report (demo)",
+  "json-copy": "Copy JSON",
+  "checks-kicker": "WHAT IT CHECKS",
+  "checks-h": "Invisible, but still there",
+  "checks-sub": "These things almost never show when the file is opened normally, yet recipients can dig them out easily — or they surface on their own when the file is forwarded, re-saved or unzipped.",
+  "check1-h": "veryHidden sheets",
+  "check1-p": "Sheets Excel does not even list under \"Unhide\" — costs and floor prices love to hide here.",
+  "check2-h": "Unaccepted revisions",
+  "check2-p": "Deleted old prices and changed terms stay in the file until revisions are accepted.",
+  "check3-h": "Comments (incl. threaded)",
+  "check3-p": "Internal discussion like \"we can squeeze this one more\" travels with the file; modern threaded comments and comment-author identities are checked too.",
+  "check4-h": "Speaker notes",
+  "check4-p": "Negotiating limits and unreleased numbers in PPT notes are one click away for recipients.",
+  "check5-h": "Hidden slides",
+  "check5-p": "Not shown during the presentation does not mean gone — backup pages and old plans included.",
+  "check6-h": "PivotCache source data",
+  "check6-p": "The pivot table shows totals; the cache stores every detail row.",
+  "check7-h": "External links & local paths",
+  "check7-p": "Link targets expose your folder structure, user name, even server addresses.",
+  "check8-h": "Macros",
+  "check8-p": "VBA macros may hold internal logic and endpoints, and trigger the other side's security blocks.",
+  "check9-h": "Embedded objects",
+  "check9-p": "A whole embedded spreadsheet/document opens with a double-click.",
+  "check10-h": "Author information",
+  "check10-p": "Author, last-modified-by, company name, revision history and other metadata residue.",
+  "check11-h": "External data connections",
+  "check11-p": "Database/web query definitions travel with the file; connection strings may even embed passwords.",
+  "check12-h": "Defined names pointing at hidden sheets",
+  "check12-p": "The sheet is hidden but the name still points at it — hidden data, reachable by name.",
+  "check13-h": "ActiveX controls",
+  "check13-p": "Active content and its stored state travel with the file; recipients may be prompted to enable it.",
+  "check14-h": "Slicer caches & document variables",
+  "check14-p": "Slicer caches may hold values that are not displayed; Word document variables are invisible name/value pairs templates quietly write in.",
+  "check15-h": "Revision logs & building blocks",
+  "check15-p": "Excel revision logs store old values and editors; Word AutoText is invisible in the body yet travels with the file.",
+  "check16-h": "Deleted, but still in the package",
+  "check16-p": "Orphaned parts of deleted slides/sheets, deleted text left in the shared-string table, the workbook's absolute save path — deleted does not mean gone.",
+  "check17-h": "Field codes, add-ins & protection hashes",
+  "check17-p": "INCLUDETEXT/DDE fields fetch external or local files; embedded Office add-ins travel along; sheet-protection password hashes can be cracked — protection is not encryption.",
+  "check18-h": "Printers, signatures, mail merge & chart caches",
+  "check18-p": "Printer names, signer identity, mail-merge data sources, exact chart value caches, embedded fonts — easy to overlook, all travelling with the file.",
+  "grades-kicker": "RED / AMBER / GREEN",
+  "grades-h": "Humans read colours, machines read exit codes",
+  "grades-sub": "One report, two readings: you decide at a glance whether to send; AI agents and sending scripts gate on JSON + exit codes without guessing.",
+  "grade1-h": "🔴 Blocked · do not send yet",
+  "grade1-p": "Content that very likely leaks (hidden sheets, revisions, notes…). Clean it up first. Exit code <code>exit 1</code>; scripts should abort the send.",
+  "grade2-h": "🟡 Warning · glance before sending",
+  "grade2-p": "May not leak, but worth confirming (author info, local paths…). Does not block by default (exit 0); with <code>--fail-on warn</code> it blocks with exit 1.",
+  "grade3-h": "🟢 Passed · send with confidence",
+  "grade3-p": "Every check is clean. Exit code <code>exit 0</code>; automated flows let it straight through.",
+  "pick-kicker": "TRY YOUR FILE",
+  "pick-h": "Pick a file (name and size only)",
+  "picker-h": "This page does not read file contents",
+  "picker-p": "By design, this demo <b style=\"color:#fff\">only shows the file name and size — no parsing, no upload</b> — and works offline. The real check is done read-only by sendvet on your machine.",
+  "pick-btn": "Choose a local file",
+  "privacy": "<b>🔒 Why you can trust it:</b> sendvet opens files read-only and never modifies the original; the report only writes \"type + location + count\", sensitive values are always masked as <span class=\"redacted\">redacted</span> instead of copying floor prices or note text into logs; everything runs locally, with no cloud upload step.",
+  "footer": "<div class=\"slogan\">sendvet · You thought you deleted it. It is still in there.</div>\n    Office pre-send leak check · this page is an offline demo, all reports are demo data<br>\n    Real check: <span style=\"font-family:ui-monospace,Menlo,Consolas,monospace\">sendvet check &lt;file&gt; --lang en</span><br>\n    <a href=\"https://github.com/xiaoyuzhou21/sendvet\">GitHub repo</a> ·\n    <a href=\"https://github.com/xiaoyuzhou21/sendvet/blob/main/README.zh-CN.md\">简体中文说明</a> ·\n    <a href=\"https://github.com/xiaoyuzhou21/sendvet/blob/main/README.md\">English README</a>"
+};
+
+var SAMPLES_EN = {
+  quote: {
+    file: "quote.xlsx",
+    meta: "Excel workbook · demo sample ① · one quote sheet on the surface",
+    verdict: "block",
+    verdictTitle: "🔴 Do not send yet — 3 kinds of leaks found",
+    verdictDesc: "This quote looks clean on the surface, but inside hide a cost sheet, deleted old prices and internal comments. The client could dig them out in minutes.",
+    exitCode: 1, exitNote: "scripts / agents should abort the send",
+    findings: [
+      { sev:"red", title:"veryHidden sheet ×1", where:"Sheet \"cost-model\" (demo name) · state veryHidden, absent from menus",
+        detail:"Ordinary hidden sheets at least appear under \"Unhide\"; veryHidden removes even that entry — yet the data sits complete in the file, one attribute away from visible. It holds cost and margin modelling; contents <span class='redacted'>redacted</span>, never echoed in the report.",
+        fix:"Save a fresh file containing only the quote sheet; do not just delete the sheet — first check no formulas reference it." },
+      { sev:"red", title:"Unaccepted revisions ×3", where:"\"Quote\" sheet · deleted old unit prices and discount terms",
+        detail:"Until revisions are accepted, deleted text stays in the file: old unit price <span class='redacted'>redacted</span>, original discount terms <span class='redacted'>redacted</span>. The other side can open the revision view and see exactly how much you came down.",
+        fix:"Accept or reject every revision, save, then run sendvet check again." },
+      { sev:"red", title:"Comments ×2", where:"\"Quote\" sheet · internal pricing discussion",
+        detail:"The comments hold the internal line (text <span class='redacted'>redacted</span>). Comments are easy to overlook, but for recipients they are your full negotiating hand.",
+        fix:"Delete all comments; move internal discussion to a channel that does not travel with the file." },
+      { sev:"amber", title:"External link with a local path ×1", where:"Link target points at a local folder (path <span class='redacted'>redacted</span>)",
+        detail:"The link exposes your folder structure and user name, and may pop an update prompt when the other side opens it.",
+        fix:"Replace link formulas with pasted values, or point them somewhere publicly reachable." },
+      { sev:"amber", title:"Author information left behind", where:"Document properties · author / last modified by / company",
+        detail:"Properties still carry personal and company information (<span class='redacted'>redacted</span>). Not necessarily a leak, but confirm it is the identity you mean to show.",
+        fix:"Clean properties with Document Inspector, or standardise attribution per company policy." },
+      { sev:"green", title:"5 other checks passed", where:"Macros · embedded objects · PivotCache · hidden rows/columns · defined names",
+        detail:"No macros, embedded objects or pivot-cache residue found. Fix the red and amber items above and this file can go.",
+        fix:"Re-check after fixing; target exit 0." }
+    ]
+  },
+  clean: {
+    file: "project-brief.docx",
+    meta: "Word document · demo sample ② · cleaned before sending",
+    verdict: "pass",
+    verdictTitle: "🟢 Passed — safe to send",
+    verdictDesc: "Revisions all accepted, comments cleared, properties tidied. Every sendvet check is clean — exactly how a file should look before sending.",
+    exitCode: 0, exitNote: "automated flows can let it through",
+    findings: [
+      { sev:"green", title:"Revisions & comments: clean", where:"No unaccepted revisions · no comments",
+        detail:"No \"deleted but still there\" text and no internal discussion residue.",
+        fix:"Nothing to do." },
+      { sev:"green", title:"Hidden content: clean", where:"No hidden text · no embedded objects · no macros",
+        detail:"No hidden paragraphs, whole embedded files or VBA macros.",
+        fix:"Nothing to do." },
+      { sev:"green", title:"Links & metadata: clean", where:"No local-path external links · author info tidied per policy",
+        detail:"No local folders exposed; attribution matches the external line.",
+        fix:"Nothing to do." }
+    ]
+  },
+  ppt: {
+    file: "pitch-final.pptx",
+    meta: "PowerPoint · demo sample ③ · 18 visible slides",
+    verdict: "block",
+    verdictTitle: "🔴 Do not send yet — notes and hidden slides are leaking",
+    verdictDesc: "The presentation runs fine, but the file carries speaker notes, 2 hidden old-plan slides and an embedded finance sheet. Sending investors the source file means sending your working papers.",
+    exitCode: 1, exitNote: "scripts / agents should abort the send",
+    findings: [
+      { sev:"red", title:"Speaker notes ×11 slides", where:"Negotiating limits and unreleased numbers (text <span class='redacted'>redacted</span>)",
+        detail:"Notes are visible only to you while presenting; once the file is sent, recipients read them page by page in Notes view — including numbers you planned to reveal only if asked.",
+        fix:"Clear notes in the external copy; keep your copy and the external copy as separate files." },
+      { sev:"red", title:"Hidden slides ×2", where:"Old valuation slide · rejected plan slide (titles <span class='redacted'>redacted</span>)",
+        detail:"Hidden only skips them during the show; unhide in the thumbnail pane and they are readable. The gap between old and current valuation becomes negotiating leverage.",
+        fix:"Delete hidden slides from the external copy instead of merely hiding them." },
+      { sev:"amber", title:"Embedded object ×1", where:"A whole Excel workbook embedded behind the chart on slide 9 (contents <span class='redacted'>redacted</span>)",
+        detail:"The chart looks like a picture, but double-clicking opens the complete workbook behind it, detail rows and all.",
+        fix:"Paste the chart as a picture, or keep only a summary-only workbook." },
+      { sev:"amber", title:"Author information left behind", where:"Document properties · author / company",
+        detail:"Confirm the property information (<span class='redacted'>redacted</span>) matches the external pitch line.",
+        fix:"Standardise properties per the external line, then re-check." },
+      { sev:"green", title:"4 other checks passed", where:"Macros · external links · comments · revisions",
+        detail:"No macros or local-path external links found. Clear the notes and hidden slides and it can go.",
+        fix:"Re-check after fixing; target exit 0." }
+    ]
+  }
+};
+
+var zhCache = {};
+function applyLang(){
+  document.documentElement.lang = LANG === "en" ? "en" : "zh-CN";
+  document.title = t("sendvet · 你以为删了，其实还在",
+                     "sendvet · You thought you deleted it. It is still in there.");
+  var meta = document.querySelector('meta[name="description"]');
+  if (meta) meta.setAttribute("content", t(
+    "sendvet — Office 发送前泄密体检。你以为删了，其实还在。",
+    "sendvet — pre-send leak check for Office files. You thought you deleted it; it is still in there."));
+  document.querySelectorAll("[data-i18n]").forEach(function(el){
+    var key = el.getAttribute("data-i18n");
+    if (!(key in zhCache)) zhCache[key] = el.innerHTML;
+    el.innerHTML = LANG === "en" && I18N_EN[key] ? I18N_EN[key] : zhCache[key];
+  });
+  document.getElementById("lang-toggle").textContent = LANG === "en" ? "中文" : "English";
+  if (currentKey){
+    var s = (LANG === "en" ? SAMPLES_EN : SAMPLES)[currentKey];
+    document.getElementById("r-file").textContent = s.file;
+    document.getElementById("r-meta").textContent = s.meta + t(" · 只读检查 · 敏感值不回显",
+                                         " · read-only check · sensitive values never echoed");
+    if (!document.getElementById("r-result").hidden){
+      document.getElementById("scan-label").textContent = t("体检完成（演示数据）· 原文件未修改",
+                                      "Check complete (demo data) · original file untouched");
+      renderReport(s);
+    }
+  }
+}
+document.getElementById("lang-toggle").addEventListener("click", function(){
+  LANG = LANG === "en" ? "zh" : "en";
+  applyLang();
+});
+
+var SCAN_STEPS = {
+  zh: ["只读打开文件…","扫描隐藏表 / 隐藏页…","查修订与批注…","查备注与嵌入对象…","查链接、宏与元数据…","汇总分级…"],
+  en: ["Opening read-only…","Scanning hidden sheets / slides…","Checking revisions & comments…","Checking notes & embedded objects…","Checking links, macros & metadata…","Grading findings…"]
+};
+function scanSteps(){ return LANG === "en" ? SCAN_STEPS.en : SCAN_STEPS.zh; }
 var $ = function(id){ return document.getElementById(id); };
 var timer = null, current = null;
 
-function sevLabel(sev){ return sev === "red" ? "🔴 拦截" : sev === "amber" ? "🟡 警告" : "🟢 通过"; }
+function sevLabel(sev){ return sev === "red" ? t("🔴 拦截","🔴 Blocked") : sev === "amber" ? t("🟡 警告","🟡 Warning") : t("🟢 通过","🟢 Passed"); }
 
 function buildJSON(s){
   return {
@@ -493,7 +697,7 @@ function buildJSON(s){
       return { severity: f.sev, title: f.title.replace(/<[^>]+>/g,""),
                location: f.where.replace(/<[^>]+>/g,""), sensitive_values: "redacted" };
     }),
-    note: "演示数据 · 敏感值不回显 · 原文件未修改"
+    note: t("演示数据 · 敏感值不回显 · 原文件未修改", "demo data · sensitive values never echoed · original file untouched")
   };
 }
 
@@ -520,7 +724,7 @@ function renderReport(s){
         '<span class="chev" aria-hidden="true">▾</span>' +
       '</button>' +
       '<div class="detail"><div class="d-text"></div>' +
-      '<div class="fix"><b>怎么处理：</b><span class="d-fix"></span></div></div>';
+      '<div class="fix"><b>' + t("怎么处理：","Fix: ") + '</b><span class="d-fix"></span></div></div>';
     el.querySelector("h5").textContent = f.title;
     el.querySelector(".where").innerHTML = f.where;       /* 仅含演示文案与打码标记 */
     el.querySelector(".d-text").innerHTML = f.detail;     /* 同上，无用户输入 */
@@ -535,13 +739,14 @@ function renderReport(s){
   $("json-pre").textContent = JSON.stringify(buildJSON(s), null, 2);
   $("json-box").classList.remove("open");
   $("json-toggle").setAttribute("aria-expanded", "false");
-  $("json-toggle").textContent = "{ } 查看 JSON 报告（演示）";
-  $("json-copy").textContent = "复制 JSON";
+  $("json-toggle").textContent = t("{ } 查看 JSON 报告（演示）", "{ } View JSON report (demo)");
+  $("json-copy").textContent = t("复制 JSON", "Copy JSON");
   $("r-result").hidden = false;
 }
 
 function runSample(key){
-  var s = SAMPLES[key];
+  var s = (LANG === "en" ? SAMPLES_EN : SAMPLES)[key];
+  currentKey = key;
   if (!s) return;
   current = s;
   document.querySelectorAll(".sample").forEach(function(b){
@@ -551,29 +756,29 @@ function runSample(key){
   $("report-body").hidden = false;
   $("r-result").hidden = true;
   $("r-file").textContent = s.file;
-  $("r-meta").textContent = s.meta + " · 只读检查 · 敏感值不回显";
+  $("r-meta").textContent = s.meta + t(" · 只读检查 · 敏感值不回显", " · read-only check · sensitive values never echoed");
 
   var reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   var bar = $("scan-bar"), label = $("scan-label");
   clearInterval(timer);
   if (reduce){
     bar.style.width = "100%";
-    label.textContent = "体检完成（演示数据）";
+    label.textContent = t("体检完成（演示数据）", "Check complete (demo data)");
     renderReport(s);
     return;
   }
   var step = 0;
   bar.style.width = "4%";
-  label.textContent = SCAN_STEPS[0];
+  label.textContent = scanSteps()[0];
   timer = setInterval(function(){
     step++;
-    if (step < SCAN_STEPS.length){
-      bar.style.width = Math.round((step + 1) / SCAN_STEPS.length * 100) + "%";
-      label.textContent = SCAN_STEPS[step];
+    if (step < scanSteps().length){
+      bar.style.width = Math.round((step + 1) / scanSteps().length * 100) + "%";
+      label.textContent = scanSteps()[step];
     } else {
       clearInterval(timer);
       bar.style.width = "100%";
-      label.textContent = "体检完成（演示数据）· 原文件未修改";
+      label.textContent = t("体检完成（演示数据）· 原文件未修改", "Check complete (demo data) · original file untouched");
       renderReport(s);
     }
   }, 260);
@@ -587,16 +792,16 @@ document.querySelectorAll(".sample").forEach(function(b){
 $("json-toggle").addEventListener("click", function(){
   var open = $("json-box").classList.toggle("open");
   this.setAttribute("aria-expanded", open);
-  this.textContent = open ? "{ } 收起 JSON 报告" : "{ } 查看 JSON 报告（演示）";
+  this.textContent = open ? t("{ } 收起 JSON 报告", "{ } Hide JSON report") : t("{ } 查看 JSON 报告（演示）", "{ } View JSON report (demo)");
 });
 
 $("json-copy").addEventListener("click", function(){
   var text = $("json-pre").textContent, btn = this;
-  function done(){ btn.textContent = "✓ 已复制"; setTimeout(function(){ btn.textContent = "复制 JSON"; }, 1600); }
+  function done(){ btn.textContent = t("✓ 已复制", "✓ Copied"); setTimeout(function(){ btn.textContent = t("复制 JSON", "Copy JSON"); }, 1600); }
   if (navigator.clipboard && navigator.clipboard.writeText){
-    navigator.clipboard.writeText(text).then(done, function(){ btn.textContent = "复制失败，请长按文本手动复制"; });
+    navigator.clipboard.writeText(text).then(done, function(){ btn.textContent = t("复制失败，请长按文本手动复制", "Copy failed — long-press the text to copy manually"); });
   } else {
-    btn.textContent = "此浏览器不支持一键复制，请长按文本手动复制";
+    btn.textContent = t("此浏览器不支持一键复制，请长按文本手动复制", "One-tap copy is not supported here — long-press the text to copy manually");
   }
 });
 
@@ -614,20 +819,25 @@ $("file-input").addEventListener("change", function(){
   var office = ["docx","xlsx","pptx","doc","xls","ppt","xlsm","docm","pptm"].indexOf(ext) >= 0;
   box.innerHTML = "";
   var lines = [
-    ["文件名", f.name],
-    ["大小", fmtSize(f.size)],
-    ["类型", office ? "Office 文件（." + ext + "）— 正是 sendvet 的体检对象" : "非 Office 扩展名（." + ext + "），sendvet 主要体检 Word / Excel / PPT"]
+    [t("文件名", "File name"), f.name],
+    [t("大小", "Size"), fmtSize(f.size)],
+    [t("类型", "Type"), office
+      ? t("Office 文件（." + ext + "）— 正是 sendvet 的体检对象",
+          "Office file (." + ext + ") — exactly what sendvet checks")
+      : t("非 Office 扩展名（." + ext + "），sendvet 主要体检 Word / Excel / PPT",
+          "Non-Office extension (." + ext + "); sendvet mainly checks Word / Excel / PPT")]
   ];
   lines.forEach(function(pair){
     var div = document.createElement("div");
-    var b = document.createElement("b"); b.textContent = pair[0] + "：";
+    var b = document.createElement("b"); b.textContent = pair[0] + t("：", ": ");
     div.appendChild(b);
     div.appendChild(document.createTextNode(pair[1]));
     box.appendChild(div);
   });
   var note = document.createElement("div");
   note.className = "note";
-  note.textContent = "⚠️ 本页没有读取它的内容，也不会上传。真体检请在本机运行：sendvet check \"" + f.name + "\"";
+  note.textContent = t("⚠️ 本页没有读取它的内容，也不会上传。真体检请在本机运行：sendvet check \"" + f.name + "\"",
+    "⚠️ This page did not read its contents and will not upload it. For a real check, run locally: sendvet check \"" + f.name + "\"");
   box.appendChild(note);
   box.className = "picked show";
 });

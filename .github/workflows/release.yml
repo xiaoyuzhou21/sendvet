@@ -83,6 +83,8 @@ jobs:
           "$bin" --version
           test "$("$bin" --version)" = "sendvet ${TAG#v}"
           "$bin" --help
+          "$bin" --lang zh --help | grep -q "用法"
+          LC_ALL=zh_CN.UTF-8 "$bin" check examples/clean.xlsx | grep -q "体检报告"
           "$bin" check examples/clean.xlsx
           set +e
           "$bin" check examples/evil-quote.xlsx --json > evil-report.json
@@ -183,7 +185,33 @@ jobs:
           )
 
           cat > release-notes.md <<'EOF'
-          Read-only pre-send leak check for docx/xlsx/pptx: veryHidden/hidden sheets, hidden rows/columns, tracked changes, comments (incl. threaded), comment-author identities, hidden slides, speaker notes, PivotTable cache, external data connections (embedded passwords, local paths), defined names pointing at hidden sheets, external links to local paths, macros, embedded objects, custom XML, custom document properties, metadata. Sensitive values are never echoed. JSON + exit codes for AI agents.
+          发送 Office 文件之前，先查清里面还藏着什么：只读体检 docx/xlsx/pptx——veryHidden/隐藏工作表、隐藏行列、修订、批注（含 threaded 线程批注）、批注作者身份、隐藏幻灯片、演讲者备注、数据透视表缓存、外部数据连接（内嵌密码、本地路径）、指向隐藏表的定义名称、指向本地路径的外部链接、宏、嵌入对象、custom XML、自定义文档属性、元数据等。敏感值绝不回显。JSON + 退出码供 AI agent / CI 过闸。界面双语：`--lang zh|en` 任意位置可用，默认跟随 locale（LC_ALL > LC_MESSAGES > LANG 含 zh 为中文）；离线演示页中文默认、可切换 English。
+
+          ## 下载
+
+          | 平台 | 资产 |
+          | --- | --- |
+          | Linux x86_64 | `sendvet-__TAG__-linux-x86_64.tar.gz` |
+          | Linux arm64 | `sendvet-__TAG__-linux-arm64.tar.gz` |
+          | macOS arm64（Apple Silicon） | `sendvet-__TAG__-macos-arm64.tar.gz` |
+          | macOS x86_64（Intel） | `sendvet-__TAG__-macos-x86_64.tar.gz` |
+          | Windows x86_64 | `sendvet-__TAG__-windows-x86_64.zip`（含 `sendvet.exe`） |
+          | 离线演示页 | `sendvet-demo.html`（中文默认，English 切换） |
+          | 校验和 | `SHA256SUMS.txt`（覆盖以上全部资产） |
+
+          每个压缩包含 `sendvet` 二进制（Windows 为 `sendvet.exe`）与 MIT `LICENSE`。每个平台的构建都在该平台原生 runner 上跑完单元测试与冒烟检查（`--version`、`--help`、中文 help、干净样例退出 0、泄密样例退出 1）后才打包。
+
+          在下载目录运行 `sha256sum -c SHA256SUMS.txt` 校验（macOS：`shasum -a 256 -c SHA256SUMS.txt`）。
+
+          二进制未做代码签名：macOS 可能隔离下载文件（Gatekeeper 拦截时用 `xattr -d com.apple.quarantine ./sendvet` 清除），Windows SmartScreen 首次运行可能警告。
+
+          不是杀毒软件，也不是清理工具；PDF 不检查。crates.io 尚未发布；也可从源码 `cargo build --release` 构建。
+
+          ---
+
+          ## English
+
+          Read-only pre-send leak check for docx/xlsx/pptx: veryHidden/hidden sheets, hidden rows/columns, tracked changes, comments (incl. threaded), comment-author identities, hidden slides, speaker notes, PivotTable cache, external data connections (embedded passwords, local paths), defined names pointing at hidden sheets, external links to local paths, macros, embedded objects, custom XML, custom document properties, metadata. Sensitive values are never echoed. JSON + exit codes for AI agents. Bilingual interface: `--lang zh|en` anywhere, default follows the locale (LC_ALL > LC_MESSAGES > LANG containing zh means Chinese); the offline demo page defaults to Chinese with an English toggle.
 
           ## Downloads
 
@@ -194,10 +222,10 @@ jobs:
           | macOS arm64 (Apple Silicon) | `sendvet-__TAG__-macos-arm64.tar.gz` |
           | macOS x86_64 (Intel) | `sendvet-__TAG__-macos-x86_64.tar.gz` |
           | Windows x86_64 | `sendvet-__TAG__-windows-x86_64.zip` (contains `sendvet.exe`) |
-          | Offline demo page | `sendvet-demo.html` |
+          | Offline demo page | `sendvet-demo.html` (Chinese default, English toggle) |
           | Checksums | `SHA256SUMS.txt` (covers all assets above) |
 
-          Each archive contains the `sendvet` binary (`sendvet.exe` on Windows) and the MIT `LICENSE`. Every platform build ran the unit tests plus a smoke check (`--version`, `--help`, clean example exits 0, leaky example exits 1) on a native runner for that platform before packaging.
+          Each archive contains the `sendvet` binary (`sendvet.exe` on Windows) and the MIT `LICENSE`. Every platform build ran the unit tests plus a smoke check (`--version`, `--help`, Chinese help, clean example exits 0, leaky example exits 1) on a native runner for that platform before packaging.
 
           Verify downloads with `sha256sum -c SHA256SUMS.txt` (macOS: `shasum -a 256 -c SHA256SUMS.txt`) in the folder containing the downloaded assets.
 
@@ -220,7 +248,7 @@ jobs:
               gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" dist/sendvet-demo.html
             fi
             gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" \
-              --title "sendvet $TAG — before you send that Office file" \
+              --title "sendvet $TAG — 发送 Office 文件前先查里面藏着什么 | before you send that Office file" \
               --notes-file release-notes.md
             # The pre-multiplatform raw Linux binary is superseded by the
             # linux-x86_64 tarball; remove it so downloads stay unambiguous.
@@ -232,7 +260,7 @@ jobs:
             fi
           else
             gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag \
-              --title "sendvet $TAG — before you send that Office file" \
+              --title "sendvet $TAG — 发送 Office 文件前先查里面藏着什么 | before you send that Office file" \
               --notes-file release-notes.md \
               "${upload_files[@]}" dist/sendvet-demo.html
           fi

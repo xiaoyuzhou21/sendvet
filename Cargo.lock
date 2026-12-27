@@ -45,7 +45,7 @@ dependencies = [
 
 [[package]]
 name = "sendvet"
-version = "0.1.15"
+version = "0.1.16"
 dependencies = [
  "flate2",
 ]

@@ -37,6 +37,86 @@ impl Sev {
             _ => None,
         }
     }
+    /// Human-report label; `as_str` stays the stable JSON value.
+    /// Terminology follows the vet family: 警告 / 高 / 严重.
+    fn label(&self, zh: bool) -> &'static str {
+        if !zh {
+            return self.as_str();
+        }
+        match self {
+            Sev::Info => "提示",
+            Sev::Warn => "警告",
+            Sev::High => "高",
+            Sev::Critical => "严重",
+        }
+    }
+}
+
+// ---------- interface language ----------
+// Explicit `--lang zh|en` wins, wherever it appears (including next to
+// `--help` or on an error path). Otherwise the locale decides:
+// `LC_ALL` > `LC_MESSAGES` > `LANG`, first non-empty value; containing
+// `zh` (any case) means Chinese, anything else English. JSON field
+// names stay English either way; sensitive values are never echoed in
+// either language.
+
+fn parse_lang(value: &str) -> Option<bool> {
+    let v = value.trim().to_ascii_lowercase();
+    if v == "zh" || v.starts_with("zh-") || v.starts_with("zh_") {
+        Some(true)
+    } else if v == "en" || v.starts_with("en-") || v.starts_with("en_") {
+        Some(false)
+    } else {
+        None
+    }
+}
+
+fn locale_zh_from(get: impl Fn(&str) -> Option<String>) -> bool {
+    for name in ["LC_ALL", "LC_MESSAGES", "LANG"] {
+        if let Some(value) = get(name) {
+            let value = value.trim();
+            if !value.is_empty() {
+                return value.to_ascii_lowercase().contains("zh");
+            }
+        }
+    }
+    false
+}
+
+fn locale_zh() -> bool {
+    locale_zh_from(|name| std::env::var(name).ok())
+}
+
+/// Pull `--lang <v>` / `--lang=<v>` out of the argument list (any
+/// position). Returns the explicit choice, if any, plus the remaining
+/// arguments. Err(()) on a missing or unrecognised value.
+fn extract_lang(args: &[String]) -> Result<(Option<bool>, Vec<String>), ()> {
+    let mut explicit = None;
+    let mut rest = Vec::new();
+    let mut i = 0;
+    while i < args.len() {
+        let a = &args[i];
+        if a == "--lang" {
+            let value = args.get(i + 1).ok_or(())?;
+            explicit = Some(parse_lang(value).ok_or(())?);
+            i += 2;
+        } else if let Some(value) = a.strip_prefix("--lang=") {
+            explicit = Some(parse_lang(value).ok_or(())?);
+            i += 1;
+        } else {
+            rest.push(a.clone());
+            i += 1;
+        }
+    }
+    Ok((explicit, rest))
+}
+
+fn t<'a>(zh: bool, en: &'a str, zh_text: &'a str) -> &'a str {
+    if zh {
+        zh_text
+    } else {
+        en
+    }
 }
 
 #[derive(Debug)]
@@ -2127,6 +2207,23 @@ fn analyze_with_media(
         }
     }
     if !meta.is_empty() {
+        let meta_zh: Vec<&str> = meta
+            .iter()
+            .map(|label| match *label {
+                "author" => "作者",
+                "last-modified-by" => "最后修改者",
+                "title" => "标题",
+                "subject" => "主题",
+                "category" => "类别",
+                "description" => "说明",
+                "keywords" => "关键词",
+                "company" => "公司",
+                "manager" => "经理",
+                "template" => "模板",
+                "hyperlink-base" => "超链接基准",
+                other => other,
+            })
+            .collect();
         f.push(finding(
             Sev::Warn,
             "METADATA",
@@ -2136,7 +2233,7 @@ fn analyze_with_media(
                 "document metadata present ({}); values not shown",
                 meta.join(", ")
             ),
-            format!("含文档元数据（{}），不回显具体值", meta.join(", ")),
+            format!("含文档元数据（{}），不回显具体值", meta_zh.join("、")),
             "clear document properties if they should not travel",
             "如不应随文件发出，清除文档属性",
         ));
@@ -2211,21 +2308,41 @@ fn verdict(r: &Report) -> &'static str {
     }
 }
 
-fn print_json(file: &str, r: &Report) {
-    println!("{{");
-    println!("  \"tool\": \"sendvet\", \"version\": \"{VERSION}\",");
-    println!(
-        "  \"file\": \"{}\", \"kind\": \"{}\", \"parts\": {}, \"verdict\": \"{}\",",
+fn verdict_label(r: &Report, zh: bool) -> String {
+    if !zh {
+        return verdict(r).to_string();
+    }
+    // Chinese verdict first, stable English code kept for scripts/agents
+    // reading the human report.
+    let word = match verdict(r) {
+        "do-not-send" => "不要发送",
+        "review" => "需复核",
+        _ => "通过",
+    };
+    format!("{word}（{}）", verdict(r))
+}
+
+/// JSON report. Field names and `severity`/`verdict` values stay English
+/// in both languages (stable for machines); `message`/`fix` are English
+/// and `message_zh`/`fix_zh` Chinese, always both present.
+fn json_report(file: &str, r: &Report) -> String {
+    let mut out = String::new();
+    out.push_str("{\n");
+    out.push_str(&format!(
+        "  \"tool\": \"sendvet\", \"version\": \"{VERSION}\",\n"
+    ));
+    out.push_str(&format!(
+        "  \"file\": \"{}\", \"kind\": \"{}\", \"parts\": {}, \"verdict\": \"{}\",\n",
         json_escape(file),
         r.kind,
         r.parts,
         verdict(r)
-    );
-    println!("  \"findings\": [");
+    ));
+    out.push_str("  \"findings\": [\n");
     for (i, x) in r.findings.iter().enumerate() {
         let comma = if i + 1 < r.findings.len() { "," } else { "" };
-        println!(
-            "    {{\"severity\": \"{}\", \"code\": \"{}\", \"count\": {}, \"location\": \"{}\", \"message\": \"{}\", \"message_zh\": \"{}\", \"fix\": \"{}\", \"fix_zh\": \"{}\"}}{}",
+        out.push_str(&format!(
+            "    {{\"severity\": \"{}\", \"code\": \"{}\", \"count\": {}, \"location\": \"{}\", \"message\": \"{}\", \"message_zh\": \"{}\", \"fix\": \"{}\", \"fix_zh\": \"{}\"}}{}\n",
             x.sev.as_str(),
             x.code,
             x.count,
@@ -2235,28 +2352,38 @@ fn print_json(file: &str, r: &Report) {
             json_escape(x.fix_en),
             json_escape(x.fix_zh),
             comma
-        );
+        ));
     }
-    println!("  ]");
-    println!("}}");
+    out.push_str("  ]\n");
+    out.push_str("}\n");
+    out
 }
 
-fn print_human(file: &str, r: &Report, zh: bool) {
+fn human_report(file: &str, r: &Report, zh: bool) -> String {
+    let mut out = String::new();
     if zh {
-        println!("sendvet 检查 {file}（{}，{} 个部件）", r.kind, r.parts);
+        out.push_str(&format!(
+            "sendvet 体检报告 {file}（{}，{} 个部件）\n",
+            r.kind, r.parts
+        ));
     } else {
-        println!("sendvet check {file} ({}, {} parts)", r.kind, r.parts);
+        out.push_str(&format!(
+            "sendvet check {file} ({}, {} parts)\n",
+            r.kind, r.parts
+        ));
     }
     if r.findings.is_empty() {
-        println!(
-            "{}",
-            if zh {
-                "✓ 未发现隐藏内容。这不等于绝对安全——文件内容本身没有检查，发送前仍请确认来源与收件人。"
-            } else {
-                "✓ No hidden content found. That is not a guarantee of safety — file contents themselves were not inspected."
-            }
-        );
-        return;
+        out.push_str(t(
+            zh,
+            "✓ No hidden content found. That is not a guarantee of safety — file contents themselves were not inspected.\n",
+            "✓ 通过：未发现隐藏内容。这不等于绝对安全——文件内容本身没有检查，发送前仍请确认来源与收件人。\n",
+        ));
+        out.push_str(&format!(
+            "{}: {}\n",
+            t(zh, "verdict", "结论"),
+            verdict_label(r, zh)
+        ));
+        return out;
     }
     for x in &r.findings {
         let mark = match x.sev {
@@ -2266,35 +2393,127 @@ fn print_human(file: &str, r: &Report, zh: bool) {
             Sev::Info => "·",
         };
         if zh {
-            println!(
-                "{mark} [{}] {} ×{} — {}",
-                x.sev.as_str(),
+            out.push_str(&format!(
+                "{mark} [{}] {} ×{} — {}\n",
+                x.sev.label(true),
                 x.code,
                 x.count,
                 x.zh
-            );
-            println!("    修法：{}", x.fix_zh);
+            ));
+            out.push_str(&format!("    修复建议：{}\n", x.fix_zh));
         } else {
-            println!(
-                "{mark} [{}] {} ×{} — {}",
-                x.sev.as_str(),
+            out.push_str(&format!(
+                "{mark} [{}] {} ×{} — {}\n",
+                x.sev.label(false),
                 x.code,
                 x.count,
                 x.en
-            );
-            println!("    fix: {}", x.fix_en);
+            ));
+            out.push_str(&format!("    fix: {}\n", x.fix_en));
         }
     }
-    println!("{}: {}", if zh { "结论" } else { "verdict" }, verdict(r));
+    out.push_str(&format!(
+        "{}: {}\n",
+        t(zh, "verdict", "结论"),
+        verdict_label(r, zh)
+    ));
+    out
 }
 
-const HELP: &str = "\
+/// Chinese rendering of the internal (English) error strings produced by
+/// the zip reader and the analyser. Unknown messages fall back to a
+/// Chinese frame around the original detail, never to bare English.
+fn error_zh(msg: &str) -> String {
+    let exact = match msg {
+        "file too small to be an OOXML (zip) package" => {
+            Some("文件太小，不像是 OOXML（zip）包".to_string())
+        }
+        "not a zip/OOXML package (no end-of-central-directory)" => {
+            Some("不是 zip/OOXML 包（找不到中央目录结尾）".to_string())
+        }
+        "corrupt zip" => Some("zip 包已损坏".to_string()),
+        "corrupt zip (central directory out of bounds)" => {
+            Some("zip 包已损坏（中央目录越界）".to_string())
+        }
+        "corrupt zip (bad central directory entry)" => {
+            Some("zip 包已损坏（中央目录条目无效）".to_string())
+        }
+        "corrupt zip (name out of bounds)" => {
+            Some("zip 包已损坏（文件名越界）".to_string())
+        }
+        "corrupt zip (part out of bounds)" => {
+            Some("zip 包已损坏（部件越界）".to_string())
+        }
+        "unsupported: not a docx/xlsx/pptx OOXML package (PDF and legacy .doc/.xls/.ppt are not checked)" => {
+            Some("不支持：不是 docx/xlsx/pptx 的 OOXML 包（PDF 与旧版 .doc/.xls/.ppt 不检查）".to_string())
+        }
+        _ => None,
+    };
+    if let Some(s) = exact {
+        return s;
+    }
+    if let Some(rest) = msg.strip_prefix("too many parts (") {
+        if let Some(n) = rest.strip_suffix("), refusing") {
+            return format!("部件太多（{n} 个），拒绝检查");
+        }
+    }
+    if let Some(name) = msg
+        .strip_prefix("corrupt zip (bad local header for ")
+        .and_then(|r| r.strip_suffix(')'))
+    {
+        return format!("zip 包已损坏（{name} 的本地文件头无效）");
+    }
+    if let Some(rest) = msg.strip_prefix("cannot inflate ") {
+        if let Some((name, detail)) = rest.split_once(": ") {
+            return format!("无法解压 {name}：{detail}");
+        }
+    }
+    if let Some(rest) = msg.strip_prefix("unsupported compression method ") {
+        if let Some((method, name)) = rest.split_once(" in ") {
+            return format!("{name} 使用了不支持的压缩方法 {method}");
+        }
+    }
+    format!("检查失败：{msg}")
+}
+
+fn error_text(msg: &str, zh: bool) -> String {
+    if zh {
+        error_zh(msg)
+    } else {
+        msg.to_string()
+    }
+}
+
+/// Chinese phrase for an OS read failure (the raw OS string is kept in
+/// English mode only).
+fn io_error_zh(e: &std::io::Error) -> &'static str {
+    use std::io::ErrorKind;
+    match e.kind() {
+        ErrorKind::NotFound => "文件不存在",
+        ErrorKind::PermissionDenied => "没有读取权限",
+        ErrorKind::IsADirectory => "这是目录，不是文件",
+        ErrorKind::NotADirectory => "路径中有不是目录的部分",
+        _ => "读取失败",
+    }
+}
+
+const HELP_EN: &str = "\
 sendvet — before you send that Office file, check what is still hiding inside.
 
 USAGE:
   sendvet check <file.docx|file.xlsx|file.pptx> [--json] [--fail-on warn|high|critical] [--lang en|zh]
-  sendvet --help
+  sendvet --help [--lang en|zh]
   sendvet --version
+
+Options:
+  --json                    machine-readable JSON report (field names stay English;
+                            findings carry both message/fix and message_zh/fix_zh)
+  --fail-on warn|high|critical
+                            lowest severity that exits 1 (default: high)
+  --lang en|zh              interface language for help, the human report and
+                            errors; may appear anywhere. Default: follow the
+                            locale (LC_ALL > LC_MESSAGES > LANG; a value
+                            containing zh means Chinese, otherwise English)
 
 Checks (read-only, sensitive values are never echoed):
   veryHidden/hidden sheets, hidden rows/columns, defined names pointing at
@@ -2314,88 +2533,201 @@ Checks (read-only, sensitive values are never echoed):
   (Power Pivot), query tables, cropped images (full original still in
   the file), alternative text, data-validation prompts, hidden sheet
   names in metadata (TitlesOfParts), Excel formulas reaching outside the
-  workbook (DDE, WEBSERVICE/RTD fetching, HYPERLINK to a local path).
+  workbook (DDE, WEBSERVICE/RTD fetching, HYPERLINK to a local path),
+  image metadata and comments (EXIF/GPS/XMP, JPEG/PNG/GIF text),
+  hidden shapes, hyperlink tooltips, external-link cached values.
 
 Exit codes: 0 = nothing at/above --fail-on (default high), 1 = findings block sending,
 2 = usage error or unsupported file. PDF and legacy .doc/.xls/.ppt are not checked.
 Not an antivirus, not a cleaner: it reports, you decide.
 ";
 
+const HELP_ZH: &str = "\
+sendvet — 发送 Office 文件之前，先查清里面还藏着什么。
+
+用法：
+  sendvet check <文件.docx|文件.xlsx|文件.pptx> [--json] [--fail-on warn|high|critical] [--lang en|zh]
+  sendvet --help [--lang en|zh]
+  sendvet --version
+
+选项：
+  --json                    输出机器可读的 JSON 报告（字段名保持英文；
+                            发现项同时带 message/fix 与 message_zh/fix_zh）
+  --fail-on warn|high|critical
+                            使退出码为 1 的最低严重程度（默认 high 高）
+  --lang en|zh              界面语言（help、人类报告、错误信息），可出现在
+                            任意位置。默认跟随 locale（LC_ALL > LC_MESSAGES
+                            > LANG，首个非空值含 zh 为中文，否则英文）
+
+检查项（只读，敏感值绝不回显）：
+  veryHidden/隐藏工作表、隐藏行列、指向隐藏表的定义名称、
+  外部数据连接（内嵌密码、本地路径）、修订（正文、页眉页脚、脚注）、
+  批注（含 threaded 线程批注）、批注作者身份、隐藏幻灯片、演讲者备注、
+  数据透视表缓存、外部链接（本地路径）、宏、嵌入对象、custom XML、
+  自定义文档属性、元数据、ActiveX 控件、切片器/时间线缓存、
+  Word 文档变量、Excel 修订日志、Word 术语表/构建基块、打印机设置、
+  数字签名、PowerPoint 自定义标记、Word 邮件合并数据源（内嵌密码）、
+  图表数据缓存、嵌入字体、自定义 UI 部件、Excel 文件共享身份、
+  拉取外部/本地内容的 Word 域代码（含 DDE）、Office 加载项
+  （webextensions）、保护密码哈希、工作簿绝对路径、
+  未使用的共享字符串（已删除的单元格文字）、孤儿内容部件
+  （已删除的幻灯片/工作表仍在包里）、嵌入数据模型（Power Pivot）、
+  查询表、裁剪图片（完整原图仍在文件里）、替代文本、数据验证提示、
+  元数据中的隐藏表名（TitlesOfParts）、伸出工作簿之外的 Excel 公式
+  （DDE、WEBSERVICE/RTD 拉取、HYPERLINK 指向本地路径）、
+  图片元数据与注释（EXIF/GPS/XMP、JPEG/PNG/GIF 文本）、
+  隐藏形状、超链接工具提示、外部链接缓存值。
+
+严重程度：严重 critical > 高 high > 警告 warn > 提示 info。
+退出码：0 = 没有达到 --fail-on 阈值的发现（默认 high），
+1 = 发现项拦截发送，2 = 用法错误或文件不受支持。
+PDF 与旧版 .doc/.xls/.ppt 不检查。不是杀毒软件，也不是清理工具：
+它只出报告，发不发由你决定。
+";
+
+fn help(zh: bool) -> &'static str {
+    if zh {
+        HELP_ZH
+    } else {
+        HELP_EN
+    }
+}
+
+fn usage_error(msg: &str, zh: bool) -> ExitCode {
+    eprintln!("sendvet: {msg}");
+    eprint!("{}", help(zh));
+    ExitCode::from(2)
+}
+
 fn main() -> ExitCode {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    if args.is_empty() || args[0] == "--help" || args[0] == "-h" || args[0] == "help" {
-        print!("{HELP}");
+    let raw_args: Vec<String> = std::env::args().skip(1).collect();
+    // `--lang` is honoured anywhere, including next to `--help` and on
+    // error paths; an invalid value is reported in the locale language.
+    let (explicit, args) = match extract_lang(&raw_args) {
+        Ok(pair) => pair,
+        Err(()) => {
+            let zh = locale_zh();
+            eprintln!(
+                "sendvet: {}",
+                t(zh, "--lang needs en|zh", "--lang 需要 en 或 zh")
+            );
+            return ExitCode::from(2);
+        }
+    };
+    let zh = explicit.unwrap_or_else(locale_zh);
+
+    if args.is_empty() || args.iter().any(|a| a == "--help" || a == "-h") || args[0] == "help" {
+        print!("{}", help(zh));
         return ExitCode::from(0);
     }
     if args[0] == "--version" || args[0] == "-V" {
         println!("sendvet {VERSION}");
         return ExitCode::from(0);
     }
-    if args[0] != "check" || args.len() < 2 {
-        eprint!("{HELP}");
-        return ExitCode::from(2);
+    if args[0] != "check" {
+        return usage_error(
+            &format!("{} {}", t(zh, "unknown command", "未知命令"), args[0]),
+            zh,
+        );
     }
-    let file = args[1].clone();
+
+    let mut file: Option<String> = None;
     let mut json = false;
     let mut fail_on = Sev::High;
-    let mut zh = std::env::var("LANG")
-        .map(|l| l.contains("zh"))
-        .unwrap_or(false);
-    let mut i = 2;
+    let mut i = 1;
     while i < args.len() {
-        match args[i].as_str() {
+        let arg = args[i].as_str();
+        match arg {
             "--json" => json = true,
             "--fail-on" => {
                 i += 1;
                 match args.get(i).and_then(|s| Sev::parse(s)) {
                     Some(s) => fail_on = s,
                     None => {
-                        eprintln!("sendvet: --fail-on needs warn|high|critical");
+                        eprintln!(
+                            "sendvet: {}",
+                            t(
+                                zh,
+                                "--fail-on needs warn|high|critical",
+                                "--fail-on 需要 warn、high 或 critical"
+                            )
+                        );
                         return ExitCode::from(2);
                     }
                 }
             }
-            "--lang" => {
-                i += 1;
-                match args.get(i).map(|s| s.as_str()) {
-                    Some("zh") => zh = true,
-                    Some("en") => zh = false,
-                    _ => {
-                        eprintln!("sendvet: --lang needs en|zh");
-                        return ExitCode::from(2);
-                    }
+            _ if arg.starts_with("--fail-on=") => match Sev::parse(&arg["--fail-on=".len()..]) {
+                Some(s) => fail_on = s,
+                None => {
+                    eprintln!(
+                        "sendvet: {}",
+                        t(
+                            zh,
+                            "--fail-on needs warn|high|critical",
+                            "--fail-on 需要 warn、high 或 critical"
+                        )
+                    );
+                    return ExitCode::from(2);
                 }
-            }
-            other => {
-                eprintln!("sendvet: unknown argument {other}");
+            },
+            _ if arg.starts_with('-') && arg != "-" => {
+                eprintln!("sendvet: {} {arg}", t(zh, "unknown argument", "未知参数"));
                 return ExitCode::from(2);
+            }
+            _ => {
+                if file.is_some() {
+                    eprintln!(
+                        "sendvet: {} {arg}",
+                        t(zh, "unexpected extra argument", "多余的参数")
+                    );
+                    return ExitCode::from(2);
+                }
+                file = Some(arg.to_string());
             }
         }
         i += 1;
     }
+    let file = match file {
+        Some(f) => f,
+        None => {
+            return usage_error(t(zh, "check needs a file", "check 需要一个文件"), zh);
+        }
+    };
 
     let meta = match std::fs::metadata(&file) {
         Ok(m) => m,
         Err(e) => {
-            eprintln!("sendvet: cannot read {file}: {e}");
+            if zh {
+                eprintln!("sendvet: 无法读取 {file}：{}", io_error_zh(&e));
+            } else {
+                eprintln!("sendvet: cannot read {file}: {e}");
+            }
             return ExitCode::from(2);
         }
     };
     if meta.len() > MAX_FILE {
-        eprintln!("sendvet: file too large ({} bytes), refusing", meta.len());
+        if zh {
+            eprintln!("sendvet: 文件太大（{} 字节），拒绝检查", meta.len());
+        } else {
+            eprintln!("sendvet: file too large ({} bytes), refusing", meta.len());
+        }
         return ExitCode::from(2);
     }
     let data = match std::fs::read(&file) {
         Ok(d) => d,
         Err(e) => {
-            eprintln!("sendvet: cannot read {file}: {e}");
+            if zh {
+                eprintln!("sendvet: 无法读取 {file}：{}", io_error_zh(&e));
+            } else {
+                eprintln!("sendvet: cannot read {file}: {e}");
+            }
             return ExitCode::from(2);
         }
     };
     let entries = match parse_central(&data) {
         Ok(e) => e,
         Err(e) => {
-            eprintln!("sendvet: {e}");
+            eprintln!("sendvet: {}", error_text(&e, zh));
             return ExitCode::from(2);
         }
     };
@@ -2414,7 +2746,14 @@ fn main() -> ExitCode {
             const MAX_IMAGE_HEAD: u64 = 4 * 1024 * 1024;
             total_read += e.uncomp_size.min(MAX_IMAGE_HEAD);
             if total_read > MAX_TOTAL_READ {
-                eprintln!("sendvet: package expands too large, refusing");
+                eprintln!(
+                    "sendvet: {}",
+                    t(
+                        zh,
+                        "package expands too large, refusing",
+                        "包解压后太大，拒绝检查"
+                    )
+                );
                 return ExitCode::from(2);
             }
             if let Ok(bytes) = read_part_capped(&data, e, MAX_IMAGE_HEAD) {
@@ -2427,7 +2766,14 @@ fn main() -> ExitCode {
         }
         total_read += e.uncomp_size.min(MAX_PART_READ);
         if total_read > MAX_TOTAL_READ {
-            eprintln!("sendvet: package expands too large, refusing");
+            eprintln!(
+                "sendvet: {}",
+                t(
+                    zh,
+                    "package expands too large, refusing",
+                    "包解压后太大，拒绝检查"
+                )
+            );
             return ExitCode::from(2);
         }
         match read_part(&data, e) {
@@ -2435,7 +2781,7 @@ fn main() -> ExitCode {
                 parts.insert(e.name.clone(), String::from_utf8_lossy(&bytes).into_owned());
             }
             Err(err) => {
-                eprintln!("sendvet: {err}");
+                eprintln!("sendvet: {}", error_text(&err, zh));
                 return ExitCode::from(2);
             }
         }
@@ -2443,14 +2789,14 @@ fn main() -> ExitCode {
     let report = match analyze_with_media(&names, &parts, &media) {
         Ok(r) => r,
         Err(e) => {
-            eprintln!("sendvet: {e}");
+            eprintln!("sendvet: {}", error_text(&e, zh));
             return ExitCode::from(2);
         }
     };
     if json {
-        print_json(&file, &report);
+        print!("{}", json_report(&file, &report));
     } else {
-        print_human(&file, &report, zh);
+        print!("{}", human_report(&file, &report, zh));
     }
     if report.findings.iter().any(|x| x.sev >= fail_on) {
         ExitCode::from(1)
@@ -3767,6 +4113,186 @@ mod tests {
     fn unsupported_rejected() {
         let (n, p) = parts(&[("hello.txt", "hi")]);
         assert!(analyze(&n, &p).is_err());
+    }
+
+    fn locale_from(pairs: &[(&str, &str)]) -> bool {
+        locale_zh_from(|name| {
+            pairs
+                .iter()
+                .find(|(k, _)| *k == name)
+                .map(|(_, v)| v.to_string())
+        })
+    }
+
+    #[test]
+    fn locale_precedence_and_zh_detection() {
+        assert!(locale_from(&[("LANG", "zh_CN.UTF-8")]));
+        assert!(locale_from(&[("LANG", "zh-Hans")]));
+        assert!(locale_from(&[("LANG", "ZH_TW.UTF-8")]));
+        assert!(locale_from(&[
+            ("LC_MESSAGES", "zh_TW.UTF-8"),
+            ("LANG", "en_US.UTF-8")
+        ]));
+        // LC_ALL beats LANG, in both directions.
+        assert!(!locale_from(&[
+            ("LC_ALL", "en_US.UTF-8"),
+            ("LANG", "zh_CN.UTF-8")
+        ]));
+        assert!(locale_from(&[
+            ("LC_ALL", "zh_CN.UTF-8"),
+            ("LANG", "en_US.UTF-8")
+        ]));
+        // Empty values fall through; unset/C/POSIX mean English.
+        assert!(locale_from(&[("LC_ALL", ""), ("LANG", "zh_CN.UTF-8")]));
+        assert!(!locale_from(&[]));
+        assert!(!locale_from(&[("LANG", "C.UTF-8")]));
+        assert!(!locale_from(&[("LANG", "ja_JP.UTF-8")]));
+    }
+
+    #[test]
+    fn explicit_lang_anywhere() {
+        let v = |xs: &[&str]| xs.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        // Before the command, after the file, and in --lang= form.
+        let (lang, rest) = extract_lang(&v(&["--lang", "zh", "--help"])).unwrap();
+        assert_eq!(lang, Some(true));
+        assert_eq!(rest, v(&["--help"]));
+        let (lang, rest) =
+            extract_lang(&v(&["check", "a.xlsx", "--json", "--lang", "en"])).unwrap();
+        assert_eq!(lang, Some(false));
+        assert_eq!(rest, v(&["check", "a.xlsx", "--json"]));
+        let (lang, _) = extract_lang(&v(&["check", "a.xlsx", "--lang=zh-CN"])).unwrap();
+        assert_eq!(lang, Some(true));
+        let (lang, rest) = extract_lang(&v(&["check", "a.xlsx"])).unwrap();
+        assert_eq!(lang, None);
+        assert_eq!(rest, v(&["check", "a.xlsx"]));
+        assert!(extract_lang(&v(&["--lang"])).is_err());
+        assert!(extract_lang(&v(&["--lang", "fr", "--help"])).is_err());
+    }
+
+    #[test]
+    fn help_is_bilingual() {
+        let zh = help(true);
+        for needle in ["用法", "检查项", "退出码", "敏感值绝不回显", "严重", "警告"]
+        {
+            assert!(zh.contains(needle), "zh help missing {needle}");
+        }
+        let en = help(false);
+        for needle in ["USAGE", "Checks", "Exit codes", "never echoed"] {
+            assert!(en.contains(needle), "en help missing {needle}");
+        }
+        assert!(!en.contains("用法"));
+    }
+
+    #[test]
+    fn human_report_bilingual_and_json_keys_stable() {
+        let (n, p) = parts(&[
+            (
+                "xl/workbook.xml",
+                "<sheet name=\"canary-sheet-name\" state=\"veryHidden\"/>",
+            ),
+            (
+                "docProps/core.xml",
+                "<cp:coreProperties><dc:creator>Canary Author</dc:creator></cp:coreProperties>",
+            ),
+        ]);
+        let r = analyze(&n, &p).unwrap();
+        let zh = human_report("报价单.xlsx", &r, true);
+        for needle in [
+            "体检报告",
+            "[严重]",
+            "[警告]",
+            "修复建议",
+            "结论",
+            "不要发送",
+        ] {
+            assert!(zh.contains(needle), "zh report missing {needle}:\n{zh}");
+        }
+        // Metadata labels are translated too, values never echoed.
+        assert!(zh.contains("作者"));
+        let en = human_report("quote.xlsx", &r, false);
+        for needle in ["[critical]", "[warn]", "fix:", "verdict: do-not-send"] {
+            assert!(en.contains(needle), "en report missing {needle}:\n{en}");
+        }
+        assert!(!en.contains("修复建议"));
+        // Canary sensitive values appear in neither language, nor JSON.
+        let json = json_report("quote.xlsx", &r);
+        for canary in ["canary-sheet-name", "Canary Author"] {
+            assert!(!zh.contains(canary) && !en.contains(canary) && !json.contains(canary));
+        }
+        // JSON field names stay English in both languages.
+        for key in [
+            "\"tool\"",
+            "\"version\"",
+            "\"file\"",
+            "\"kind\"",
+            "\"parts\"",
+            "\"verdict\": \"do-not-send\"",
+            "\"findings\"",
+            "\"severity\": \"critical\"",
+            "\"code\"",
+            "\"count\"",
+            "\"location\"",
+            "\"message\"",
+            "\"message_zh\"",
+            "\"fix\"",
+            "\"fix_zh\"",
+        ] {
+            assert!(json.contains(key), "json missing {key}:\n{json}");
+        }
+        // Every finding carries a Chinese message and fix suggestion.
+        for x in &r.findings {
+            assert!(
+                x.zh.chars().any(|c| ('\u{4e00}'..='\u{9fff}').contains(&c)),
+                "{} zh message has no Chinese: {}",
+                x.code,
+                x.zh
+            );
+            assert!(
+                x.fix_zh
+                    .chars()
+                    .any(|c| ('\u{4e00}'..='\u{9fff}').contains(&c)),
+                "{} fix_zh has no Chinese: {}",
+                x.code,
+                x.fix_zh
+            );
+        }
+    }
+
+    #[test]
+    fn clean_report_says_pass_in_both_languages() {
+        let (n, p) = parts(&[(
+            "xl/workbook.xml",
+            "<workbook><sheets><sheet name=\"S\"/></sheets></workbook>",
+        )]);
+        let r = analyze(&n, &p).unwrap();
+        assert!(human_report("a.xlsx", &r, true).contains("通过"));
+        assert!(human_report("a.xlsx", &r, false).contains("verdict: clean"));
+    }
+
+    #[test]
+    fn errors_are_bilingual() {
+        for msg in [
+            "file too small to be an OOXML (zip) package",
+            "not a zip/OOXML package (no end-of-central-directory)",
+            "corrupt zip",
+            "corrupt zip (central directory out of bounds)",
+            "corrupt zip (bad central directory entry)",
+            "corrupt zip (name out of bounds)",
+            "corrupt zip (part out of bounds)",
+            "unsupported: not a docx/xlsx/pptx OOXML package (PDF and legacy .doc/.xls/.ppt are not checked)",
+            "too many parts (12345), refusing",
+            "corrupt zip (bad local header for xl/workbook.xml)",
+            "cannot inflate xl/workbook.xml: invalid distance",
+            "unsupported compression method 9 in xl/workbook.xml",
+        ] {
+            let zh = error_text(msg, true);
+            assert!(
+                zh.chars().any(|c| ('\u{4e00}'..='\u{9fff}').contains(&c)),
+                "zh error has no Chinese for {msg:?}: {zh}"
+            );
+            assert_eq!(error_text(msg, false), msg);
+        }
+        assert!(error_text("too many parts (12345), refusing", true).contains("12345"));
     }
 
     #[test]

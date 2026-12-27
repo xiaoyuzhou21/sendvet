@@ -7,6 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.16] - 2026-12-28
+
+### Changed
+
+- 界面中文化 / bilingual interface, Chinese first where a surface has a
+  default: `--lang zh|en` is honoured anywhere (including next to
+  `--help` and on error paths) and otherwise the locale decides
+  (`LC_ALL` > `LC_MESSAGES` > `LANG`, first non-empty value containing
+  `zh` means Chinese). Help, the human report and all error messages
+  are fully bilingual; every check code already carried a Chinese
+  message and fix suggestion, now also with Chinese severity labels
+  （警告 / 高 / 严重）, verdict （通过 / 需复核 / 不要发送） and metadata
+  field names. JSON field names and severity/verdict values stay
+  English, findings still carry both `message`/`fix` and
+  `message_zh`/`fix_zh`, and sensitive values are still never echoed
+  in either language.
+- Demo page: Chinese by default with an English toggle (samples,
+  report and JSON demo included). Release title/notes and the README
+  language line are bilingual, Chinese first.
+- 6 new unit tests (51 total): locale precedence, `--lang` in any
+  position, bilingual help/report/errors, stable JSON keys, and
+  canary values absent from both languages and the JSON report.
+
 ## [0.1.15] - 2026-12-28
 
 ### Added
