@@ -7,6 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.9] - 2026-12-27
+
+### Added
+
+- Workbook absolute-path check (`xl/workbook.xml` `<absPath url="...">`):
+  Excel records the folder the workbook was last saved from. A local path
+  (drive/UNC/`file:`/`/Users/`/`/home/`) is `high` — folder/user name
+  leak; a site/intranet path is `warn`. The value is never shown.
+- Unused shared-strings check (`xl/sharedStrings.xml`, `high`): text
+  deleted from every sheet can still sit in the string table. A string
+  counts as used only when a worksheet cell (`t="s"`) references its
+  index; empty strings are ignored, and the check is skipped if the
+  string table or any worksheet looks truncated. Values are never shown.
+- Orphaned content-parts check (`high`): a slide / worksheet / notes
+  slide / header / footer / chart part that no relationship points at is
+  invisible in the app but its full content still travels with the
+  package. A category guard avoids false positives on minimal packages
+  that omit relationships for a whole category. Part names and contents
+  are never shown.
+- 3 new unit tests (33 total), including canary tests proving the
+  absolute path, deleted strings, and orphaned slide text never reach
+  the report.
+
 ## [0.1.8] - 2026-12-27
 
 ### Added

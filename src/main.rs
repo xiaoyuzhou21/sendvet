@@ -783,6 +783,259 @@ fn analyze(names: &[String], parts: &BTreeMap<String, String>) -> Result<Report,
         ));
     }
 
+    // Workbook absolute path (xl/workbook.xml <absPath url="...">, often
+    // namespaced as <x15ac:absPath>): Excel records the folder the workbook
+    // was last saved from. A local path leaks the user/folder name; a
+    // SharePoint/intranet URL leaks the internal site path. The value
+    // itself is never echoed.
+    if let Some(wb) = parts.get("xl/workbook.xml") {
+        let (mut abs_local, mut abs_other) = (0usize, 0usize);
+        for marker in ["<absPath", ":absPath"] {
+            let mut rest = wb.as_str();
+            while let Some(i) = rest.find(marker) {
+                let after = &rest[i..];
+                let head = &after[..after.find('>').unwrap_or(after.len().min(600))];
+                if let Some(url) = attr_values(head, "url").first() {
+                    let u = xml_unescape(url);
+                    let t = u.trim().to_ascii_lowercase();
+                    if !t.is_empty() {
+                        let drive = t.len() >= 2
+                            && t.as_bytes()[0].is_ascii_alphabetic()
+                            && t.as_bytes()[1] == b':';
+                        if t.starts_with("file:")
+                            || drive
+                            || t.starts_with("\\\\")
+                            || t.contains("/users/")
+                            || t.contains("/home/")
+                        {
+                            abs_local += 1;
+                        } else {
+                            abs_other += 1;
+                        }
+                    }
+                }
+                rest = &after[marker.len()..];
+            }
+        }
+        if abs_local > 0 {
+            f.push(finding(
+                Sev::High,
+                "WORKBOOK_ABS_PATH",
+                abs_local,
+                "xl/workbook.xml",
+                "workbook absolute path points at a local folder; your folder/user name can leak (value not shown)".into(),
+                "工作簿绝对路径指向本地目录，可能泄漏你的目录/用户名（不回显具体值）".into(),
+                "re-save a copy from a neutral location, or strip the absPath element before sending",
+                "从中性位置另存副本，或发送前移除 absPath 元素",
+            ));
+        }
+        if abs_other > 0 {
+            f.push(finding(
+                Sev::Warn,
+                "WORKBOOK_ABS_PATH",
+                abs_other,
+                "xl/workbook.xml",
+                "workbook absolute path present; the internal site/folder path it was saved from travels with the file (value not shown)".into(),
+                "含工作簿绝对路径；保存来源的内部站点/目录路径会随文件发出（不回显具体值）".into(),
+                "confirm the source path is meant to travel, or strip the absPath element before sending",
+                "确认来源路径可以随文件发出，否则发送前移除 absPath 元素",
+            ));
+        }
+    }
+    // Unused shared strings (xl/sharedStrings.xml): deleting cell text does
+    // not always purge the string table, so text removed from every sheet
+    // can still sit in the package. A string is used only when a worksheet
+    // cell (t="s") references its index. Skipped when the string table or
+    // any worksheet looks truncated, so a partial read cannot invent
+    // unused strings. Values are never echoed.
+    if let Some(sst) = parts.get("xl/sharedStrings.xml") {
+        let sheets: Vec<&String> = parts
+            .iter()
+            .filter(|(n, _)| n.starts_with("xl/worksheets/") && n.ends_with(".xml"))
+            .map(|(_, xml)| xml)
+            .collect();
+        let complete = sst.trim_end().ends_with("</sst>")
+            && !sheets.is_empty()
+            && sheets
+                .iter()
+                .all(|xml| xml.trim_end().ends_with("</worksheet>"));
+        if complete {
+            let mut nonempty: Vec<bool> = Vec::new();
+            let mut rest = sst.as_str();
+            while let Some(i) = rest.find("<si") {
+                let after_name = &rest[i + 3..];
+                match after_name.chars().next() {
+                    Some('>') | Some(' ') | Some('\t') | Some('\n') | Some('\r') | Some('/') => {}
+                    _ => {
+                        rest = after_name;
+                        continue;
+                    }
+                }
+                let Some(gt) = after_name.find('>') else {
+                    break;
+                };
+                if after_name[..gt].ends_with('/') {
+                    nonempty.push(false);
+                    rest = &after_name[gt + 1..];
+                    continue;
+                }
+                let body = &after_name[gt + 1..];
+                let Some(end) = body.find("</si>") else { break };
+                // Nonempty if any <t> run carries non-whitespace text.
+                let mut has_text = false;
+                let mut runs = &body[..end];
+                while let Some(ti) = runs.find("<t") {
+                    let run = &runs[ti..];
+                    let Some(tgt) = run.find('>') else { break };
+                    if run[..tgt].ends_with('/') {
+                        runs = &run[tgt + 1..];
+                        continue;
+                    }
+                    let text = &run[tgt + 1..];
+                    let tend = text.find("</t>").unwrap_or(text.len());
+                    if !text[..tend].trim().is_empty() {
+                        has_text = true;
+                        break;
+                    }
+                    runs = &text[tend..];
+                }
+                nonempty.push(has_text);
+                rest = &body[end + 5..];
+            }
+            let mut referenced = std::collections::BTreeSet::new();
+            for xml in &sheets {
+                for chunk in xml.split("<c ").skip(1) {
+                    let head = &chunk[..chunk.find('>').unwrap_or(chunk.len().min(200))];
+                    if !head.contains("t=\"s\"") {
+                        continue;
+                    }
+                    if let Some(vi) = chunk.find("<v>") {
+                        let v = &chunk[vi + 3..];
+                        if let Some(vend) = v.find("</v>") {
+                            if let Ok(idx) = v[..vend].trim().parse::<usize>() {
+                                referenced.insert(idx);
+                            }
+                        }
+                    }
+                }
+            }
+            let unused = nonempty
+                .iter()
+                .enumerate()
+                .filter(|(idx, has_text)| **has_text && !referenced.contains(idx))
+                .count();
+            if unused > 0 {
+                f.push(finding(
+                    Sev::High,
+                    "UNUSED_SHARED_STRINGS",
+                    unused,
+                    "xl/sharedStrings.xml",
+                    "unused shared string(s) present; text deleted from every sheet can still sit in the string table (values not shown)".into(),
+                    "含未被引用的共享字符串；已从所有工作表删除的文字可能仍留在字符串表里（不回显具体值）".into(),
+                    "copy the visible sheets into a fresh workbook before sending, so deleted text is not carried over",
+                    "发送前将可见工作表复制到新工作簿，避免带上已删除文字",
+                ));
+            }
+        }
+    }
+    // Orphaned content parts: a slide / worksheet / notes slide / header /
+    // footer / chart part that no relationship points at is invisible in
+    // the app, but its full content still travels with the package — the
+    // classic "deleted slide is still in the file". Only checked when the
+    // package carries .rels parts to resolve against. Part names and
+    // contents are never echoed.
+    if parts.keys().any(|n| n.ends_with(".rels")) {
+        let mut referenced = std::collections::BTreeSet::new();
+        for (name, xml) in parts {
+            if !name.ends_with(".rels") {
+                continue;
+            }
+            // "ppt/_rels/presentation.xml.rels" resolves against "ppt/";
+            // "ppt/slides/_rels/slide1.xml.rels" against "ppt/slides/";
+            // "_rels/.rels" against the package root.
+            let base = match name.find("/_rels/") {
+                Some(idx) => &name[..idx + 1],
+                None => "",
+            };
+            for chunk in xml.split("<Relationship").skip(1) {
+                if chunk.contains("TargetMode=\"External\"") {
+                    continue;
+                }
+                let targets = attr_values(chunk, "Target");
+                let Some(target) = targets.first() else {
+                    continue;
+                };
+                let target = xml_unescape(target);
+                let target = target.split('#').next().unwrap_or("").trim();
+                if target.is_empty() || target.contains("://") {
+                    continue;
+                }
+                let joined = if let Some(abs) = target.strip_prefix('/') {
+                    abs.to_string()
+                } else {
+                    format!("{base}{target}")
+                };
+                let mut segs: Vec<&str> = Vec::new();
+                for seg in joined.split('/') {
+                    match seg {
+                        "" | "." => {}
+                        ".." => {
+                            segs.pop();
+                        }
+                        s => segs.push(s),
+                    }
+                }
+                referenced.insert(segs.join("/"));
+            }
+        }
+        // Category guard: minimal/hand-made packages sometimes omit the
+        // relationships for a whole category (e.g. worksheets listed only
+        // in workbook.xml). If nothing of a category is referenced at
+        // all, do not claim its parts are orphaned.
+        let category = |n: &str| -> Option<&'static str> {
+            if n.starts_with("ppt/slides/slide") {
+                Some("slides")
+            } else if n.starts_with("ppt/notesSlides/") {
+                Some("notes")
+            } else if n.starts_with("xl/worksheets/") {
+                Some("worksheets")
+            } else if n.starts_with("word/header")
+                || n.starts_with("word/footer")
+                || n == "word/footnotes.xml"
+                || n == "word/endnotes.xml"
+            {
+                Some("headers")
+            } else if n.contains("/charts/chart") {
+                Some("charts")
+            } else {
+                None
+            }
+        };
+        let referenced_categories: std::collections::BTreeSet<&str> =
+            referenced.iter().filter_map(|n| category(n)).collect();
+        let orphaned = names
+            .iter()
+            .filter(|n| {
+                let n = n.as_str();
+                n.ends_with(".xml")
+                    && category(n).is_some_and(|c| referenced_categories.contains(c))
+                    && !referenced.contains(n)
+            })
+            .count();
+        if orphaned > 0 {
+            f.push(finding(
+                Sev::High,
+                "ORPHANED_PARTS",
+                orphaned,
+                "package",
+                "orphaned content part(s) present (slide/worksheet/notes/header/chart no relationship points at); deleted content can still travel with the file".into(),
+                "含孤儿内容部件（无任何关系指向的幻灯片/工作表/备注/页眉页脚/图表）；已删除内容仍可能随文件发出".into(),
+                "save into a fresh file (or rebuild the deck/workbook) so deleted parts are not carried over",
+                "另存到新文件（或重建演示/工作簿），避免带上已删除部件",
+            ));
+        }
+    }
+
     // External relationships: classify, never echo the target.
     let (mut ext_local, mut ext_other) = (0usize, 0usize);
     for (name, xml) in parts {
@@ -1358,7 +1611,9 @@ Checks (read-only, sensitive values are never echoed):
   Word mail-merge data sources (embedded passwords), chart data caches,
   embedded fonts, custom UI parts, Excel file-sharing identity, Word field
   codes fetching external/local content (incl. DDE), Office add-ins
-  (webextensions), protection password hashes.
+  (webextensions), protection password hashes, workbook absolute path,
+  unused shared strings (deleted cell text), orphaned content parts
+  (deleted slides/sheets still in the package).
 
 Exit codes: 0 = nothing at/above --fail-on (default high), 1 = findings block sending,
 2 = usage error or unsupported file. PDF and legacy .doc/.xls/.ppt are not checked.
@@ -2174,6 +2429,158 @@ mod tests {
             assert_eq!(x.count, 1);
             assert!(!x.en.contains("SECRETHASH"));
         }
+    }
+
+    #[test]
+    fn workbook_abs_path_classified_never_echoed() {
+        // Excel records the save-from folder in <absPath url=...>, often
+        // namespaced. Local folder = high, site path = warn, empty = none.
+        let (n, p) = parts(&[(
+            "xl/workbook.xml",
+            "<workbook><x15ac:absPath url=\"C:\\Users\\secret\\payroll\\\" xmlns:x15ac=\"x\"/></workbook>",
+        )]);
+        let r = analyze(&n, &p).unwrap();
+        let x = r
+            .findings
+            .iter()
+            .find(|x| x.code == "WORKBOOK_ABS_PATH")
+            .unwrap();
+        assert_eq!(x.sev, Sev::High);
+        for canary in ["secret", "payroll"] {
+            assert!(!x.en.contains(canary) && !x.zh.contains(canary));
+        }
+
+        let (n, p) = parts(&[(
+            "xl/workbook.xml",
+            "<workbook><absPath url=\"https://intranet.example.com/sites/secret/\"/></workbook>",
+        )]);
+        let r = analyze(&n, &p).unwrap();
+        let x = r
+            .findings
+            .iter()
+            .find(|x| x.code == "WORKBOOK_ABS_PATH")
+            .unwrap();
+        assert_eq!(x.sev, Sev::Warn);
+        assert!(!x.en.contains("secret") && !x.zh.contains("secret"));
+
+        let (n, p) = parts(&[(
+            "xl/workbook.xml",
+            "<workbook><absPath url=\"\"/></workbook>",
+        )]);
+        let r = analyze(&n, &p).unwrap();
+        assert!(!r.findings.iter().any(|x| x.code == "WORKBOOK_ABS_PATH"));
+    }
+
+    #[test]
+    fn unused_shared_strings_high_never_echoed() {
+        // Index 1 was deleted from every sheet but still sits in the string
+        // table; the empty <si/> at index 2 is not a finding.
+        let (n, p) = parts(&[
+            ("xl/workbook.xml", "<workbook/>"),
+            (
+                "xl/sharedStrings.xml",
+                "<sst count=\"1\" uniqueCount=\"3\"><si><t>visible</t></si><si><t>deleted-secret-price</t></si><si/></sst>",
+            ),
+            (
+                "xl/worksheets/sheet1.xml",
+                "<worksheet><sheetData><row><c r=\"A1\" t=\"s\"><v>0</v></c><c r=\"B1\"><v>42</v></c></row></sheetData></worksheet>",
+            ),
+        ]);
+        let r = analyze(&n, &p).unwrap();
+        let x = r
+            .findings
+            .iter()
+            .find(|x| x.code == "UNUSED_SHARED_STRINGS")
+            .unwrap();
+        assert_eq!(x.count, 1);
+        assert_eq!(x.sev, Sev::High);
+        assert!(!x.en.contains("deleted-secret-price") && !x.zh.contains("deleted-secret-price"));
+
+        // All strings referenced (incl. from a second sheet) = no finding;
+        // a truncated worksheet must not invent unused strings either.
+        let (n, p) = parts(&[
+            ("xl/workbook.xml", "<workbook/>"),
+            (
+                "xl/sharedStrings.xml",
+                "<sst><si><t>a</t></si><si><t>b</t></si></sst>",
+            ),
+            (
+                "xl/worksheets/sheet1.xml",
+                "<worksheet><sheetData><row><c r=\"A1\" t=\"s\"><v>0</v></c></row></sheetData></worksheet>",
+            ),
+            (
+                "xl/worksheets/sheet2.xml",
+                "<worksheet><sheetData><row><c r=\"A1\" t=\"s\"><v>1</v></c></row></sheetData></worksheet>",
+            ),
+        ]);
+        let r = analyze(&n, &p).unwrap();
+        assert!(!r.findings.iter().any(|x| x.code == "UNUSED_SHARED_STRINGS"));
+
+        let (n, p) = parts(&[
+            ("xl/workbook.xml", "<workbook/>"),
+            ("xl/sharedStrings.xml", "<sst><si><t>a</t></si></sst>"),
+            ("xl/worksheets/sheet1.xml", "<worksheet><sheetData>"),
+        ]);
+        let r = analyze(&n, &p).unwrap();
+        assert!(!r.findings.iter().any(|x| x.code == "UNUSED_SHARED_STRINGS"));
+    }
+
+    #[test]
+    fn orphaned_parts_high_never_echoed() {
+        // slide2 was deleted from the deck but its part is still in the
+        // package; slide1 and its notes slide are properly referenced
+        // (relative and ../ targets both resolve).
+        let (n, p) = parts(&[
+            ("ppt/presentation.xml", "<p:presentation/>"),
+            (
+                "ppt/_rels/presentation.xml.rels",
+                "<Relationships><Relationship Id=\"rId1\" Target=\"slides/slide1.xml\"/></Relationships>",
+            ),
+            ("ppt/slides/slide1.xml", "<p:sld/>"),
+            (
+                "ppt/slides/_rels/slide1.xml.rels",
+                "<Relationships><Relationship Id=\"rId1\" Target=\"../notesSlides/notesSlide1.xml\"/></Relationships>",
+            ),
+            ("ppt/notesSlides/notesSlide1.xml", "<p:notes/>"),
+            (
+                "ppt/slides/slide2.xml",
+                "<p:sld><a:t>deleted-secret-slide</a:t></p:sld>",
+            ),
+        ]);
+        let r = analyze(&n, &p).unwrap();
+        let x = r
+            .findings
+            .iter()
+            .find(|x| x.code == "ORPHANED_PARTS")
+            .unwrap();
+        assert_eq!(x.count, 1);
+        assert_eq!(x.sev, Sev::High);
+        assert!(!x.en.contains("deleted-secret-slide") && !x.zh.contains("deleted-secret-slide"));
+
+        // Package-absolute target resolves too; nothing orphaned = no finding.
+        let (n, p) = parts(&[
+            ("word/document.xml", "<w:document/>"),
+            (
+                "word/_rels/document.xml.rels",
+                "<Relationships><Relationship Id=\"rId1\" Target=\"/word/header1.xml\"/></Relationships>",
+            ),
+            ("word/header1.xml", "<w:hdr/>"),
+        ]);
+        let r = analyze(&n, &p).unwrap();
+        assert!(!r.findings.iter().any(|x| x.code == "ORPHANED_PARTS"));
+
+        // Minimal packages that omit worksheet relationships entirely are
+        // not claimed as orphaned (category guard).
+        let (n, p) = parts(&[
+            ("xl/workbook.xml", "<workbook/>"),
+            (
+                "xl/_rels/workbook.xml.rels",
+                "<Relationships><Relationship Id=\"rId9\" Target=\"https://example.com/x\" TargetMode=\"External\"/></Relationships>",
+            ),
+            ("xl/worksheets/sheet1.xml", "<worksheet/>"),
+        ]);
+        let r = analyze(&n, &p).unwrap();
+        assert!(!r.findings.iter().any(|x| x.code == "ORPHANED_PARTS"));
     }
 
     #[test]

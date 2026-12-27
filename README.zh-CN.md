@@ -96,6 +96,9 @@ $ sendvet check deck.pptx --fail-on warn
 | 拉取外部内容的域代码（`INCLUDETEXT`/`LINK`/`DATABASE`）；本地路径 / DDE | docx | high / critical |
 | Office 加载项（`webextensions/`） | docx、xlsx、pptx | warn |
 | 保护密码哈希（工作表/工作簿/文档/演示） | docx、xlsx、pptx | warn |
+| 工作簿绝对路径（`absPath` 保存来源目录）；本地路径 | xlsx | warn / high |
+| 未被引用的共享字符串（已从所有工作表删除、仍留在字符串表的文字） | xlsx | high |
+| 孤儿内容部件（已删除的幻灯片/工作表/备注/页眉页脚/图表仍在包里） | docx、xlsx、pptx | high |
 
 级别只是默认的分诊参考，不是对文档的判决：隐藏工作表可能是有意的，
 演讲者备注也可能正是你想分享的。`sendvet` 把它们摆出来，让决定由你
@@ -139,7 +142,7 @@ $ sendvet check examples/leaky-deck.pptx --json
 
 ```json
 {
-  "tool": "sendvet", "version": "0.1.8",
+  "tool": "sendvet", "version": "0.1.9",
   "file": "examples/leaky-deck.pptx", "kind": "pptx", "parts": 6, "verdict": "do-not-send",
   "findings": [
     {"severity": "high", "code": "HIDDEN_SLIDE", "count": 1, "location": "ppt/slides/", "message": "hidden slide(s) present", "message_zh": "含隐藏幻灯片", "fix": "delete hidden slides you do not intend to share", "fix_zh": "删除不打算分享的隐藏幻灯片"},
@@ -187,22 +190,22 @@ fi
 
 ## 安装
 
-v0.1.8 预编译二进制在
-[GitHub Releases](https://github.com/xiaoyuzhou21/sendvet/releases/tag/v0.1.8)：
+v0.1.9 预编译二进制在
+[GitHub Releases](https://github.com/xiaoyuzhou21/sendvet/releases/tag/v0.1.9)：
 
 | 平台 | 下载 |
 | --- | --- |
-| Linux x86_64 | [sendvet-v0.1.8-linux-x86_64.tar.gz](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.8/sendvet-v0.1.8-linux-x86_64.tar.gz) |
-| Linux arm64 | [sendvet-v0.1.8-linux-arm64.tar.gz](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.8/sendvet-v0.1.8-linux-arm64.tar.gz) |
-| macOS arm64（Apple Silicon） | [sendvet-v0.1.8-macos-arm64.tar.gz](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.8/sendvet-v0.1.8-macos-arm64.tar.gz) |
-| macOS x86_64（Intel） | [sendvet-v0.1.8-macos-x86_64.tar.gz](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.8/sendvet-v0.1.8-macos-x86_64.tar.gz) |
-| Windows x86_64 | [sendvet-v0.1.8-windows-x86_64.zip](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.8/sendvet-v0.1.8-windows-x86_64.zip)（含 `sendvet.exe`） |
-| 离线演示页 | [sendvet-demo.html](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.8/sendvet-demo.html) |
-| 校验和 | [SHA256SUMS.txt](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.8/SHA256SUMS.txt)（覆盖以上全部资产） |
+| Linux x86_64 | [sendvet-v0.1.9-linux-x86_64.tar.gz](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.9/sendvet-v0.1.9-linux-x86_64.tar.gz) |
+| Linux arm64 | [sendvet-v0.1.9-linux-arm64.tar.gz](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.9/sendvet-v0.1.9-linux-arm64.tar.gz) |
+| macOS arm64（Apple Silicon） | [sendvet-v0.1.9-macos-arm64.tar.gz](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.9/sendvet-v0.1.9-macos-arm64.tar.gz) |
+| macOS x86_64（Intel） | [sendvet-v0.1.9-macos-x86_64.tar.gz](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.9/sendvet-v0.1.9-macos-x86_64.tar.gz) |
+| Windows x86_64 | [sendvet-v0.1.9-windows-x86_64.zip](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.9/sendvet-v0.1.9-windows-x86_64.zip)（含 `sendvet.exe`） |
+| 离线演示页 | [sendvet-demo.html](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.9/sendvet-demo.html) |
+| 校验和 | [SHA256SUMS.txt](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.9/SHA256SUMS.txt)（覆盖以上全部资产） |
 
 每个压缩包含 `sendvet` 二进制（Windows 为 `sendvet.exe`）和 MIT
-`LICENSE`。Linux/macOS：`tar -xzf sendvet-v0.1.8-<平台>.tar.gz` 后运行
-`./sendvet-v0.1.8-<平台>/sendvet check <文件>`；Windows 解压后运行
+`LICENSE`。Linux/macOS：`tar -xzf sendvet-v0.1.9-<平台>.tar.gz` 后运行
+`./sendvet-v0.1.9-<平台>/sendvet check <文件>`；Windows 解压后运行
 `sendvet.exe check <文件>`。下载校验：
 `sha256sum -c SHA256SUMS.txt`（macOS 用 `shasum -a 256 -c SHA256SUMS.txt`）。
 二进制未做代码签名：macOS 可能隔离下载文件（被 Gatekeeper 拦时用
@@ -221,7 +224,7 @@ $ ./target/release/sendvet check <file>
 crates.io 尚未发布。
 
 - 二进制体积：约 350 KiB（release stripped；Linux x86_64 357,000 字节，2026-12-26 实测）
-- 测试：30 个单元测试全绿（2026-12-27）；每个发布平台还会在原生 runner 上跑测试加冒烟检查
+- 测试：33 个单元测试全绿（2026-12-27）；每个发布平台还会在原生 runner 上跑测试加冒烟检查
 - 性能：本地检查自带样例远低于 1 秒
 
 ## 同系列工具
