@@ -42,6 +42,9 @@ $ sendvet check deck.pptx --fail-on warn
 | `1` | 至少一项发现达到或超过阈值——先别发 |
 | `2` | 用法错误或文件不受支持 |
 
+
+**不想用命令行？** 有[桌面 App](https://github.com/xiaoyuzhou21/sendvet/releases/tag/app-v0.1.13)：把 Office 文件拖进来体检（macOS 双架构 .dmg / Windows setup.exe / Linux .deb 与 AppImage，未签名，首次打开方式见 Release 说明）。下面的 tar.gz/zip 是命令行版，给终端和 AI agent 用。
+
 ## 安装（一键 / 让 AI 装 / 手动）
 
 macOS / Linux 一行搞定（自动识别系统、校验 SHA256、装到 `~/.local/bin`，不用 sudo）：

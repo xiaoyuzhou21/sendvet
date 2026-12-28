@@ -44,6 +44,9 @@ Exit codes are designed for scripts, CI, and AI agents:
 | `1` | At least one finding at or above the threshold — do not send yet |
 | `2` | Usage error or unsupported file |
 
+
+**No command line?** Grab the [desktop app](https://github.com/xiaoyuzhou21/sendvet/releases/tag/app-v0.1.13): drop an Office file in for a leak check (macOS .dmg for both archs / Windows setup.exe / Linux .deb + AppImage, unsigned — see release notes for first-open steps). The tar.gz/zip below is the CLI build for terminals and AI agents.
+
 ## Install (one line / let your AI do it / manual)
 
 macOS / Linux, one line (detects OS/arch, verifies SHA256, installs to `~/.local/bin`, no sudo):
