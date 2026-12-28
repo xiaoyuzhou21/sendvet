@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.18] - 2026-12-28
+
+### Added
+
+- MCP stdio server mode: `sendvet mcp [--lang zh|en]` speaks
+  newline-delimited JSON-RPC 2.0 (`initialize` with protocol-version
+  negotiation across 2024-11-05…2025-11-25, `ping`, `tools/list`,
+  `tools/call`) and exposes one read-only tool, `check_office_file`
+  (required `path`), returning exactly the `check --json` report as
+  text content plus `structuredContent`. Findings are a successful
+  result — read `verdict`; only a file that cannot be checked at all
+  is `isError`, and no input crashes the server. Tool descriptions are
+  bilingual, Chinese first by default and English first with
+  `--lang en`. Sensitive values are never echoed, same as the CLI.
+  One-line client setup: `cargo install sendvet`, then register
+  command `sendvet` with args `["mcp"]` (Claude Code / Cursor config
+  in both READMEs).
+- 7 new unit tests (60 total): MCP handshake/version negotiation,
+  `tools/list`, `isError` paths, and a canary test proving embedded
+  passwords/author names never reach the MCP response and that every
+  response stays a single NDJSON line.
+
 ## [0.1.17] - 2026-12-28
 
 ### Added

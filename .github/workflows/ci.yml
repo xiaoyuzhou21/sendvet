@@ -19,3 +19,9 @@ jobs:
           ./target/release/sendvet --version
           ./target/release/sendvet check examples/clean.xlsx
           ./target/release/sendvet check examples/evil-quote.xlsx --json || test $? -eq 1
+          printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"ci","version":"0"}}}' '{"jsonrpc":"2.0","method":"notifications/initialized"}' '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"check_office_file","arguments":{"path":"examples/evil-quote.xlsx"}}}' | ./target/release/sendvet mcp --lang zh > mcp-smoke.jsonl
+          cat mcp-smoke.jsonl
+          grep -q '"protocolVersion":"2025-06-18"' mcp-smoke.jsonl
+          grep -q '"name":"check_office_file"' mcp-smoke.jsonl
+          grep -q '"verdict":"do-not-send"' mcp-smoke.jsonl
+          test "$(wc -l < mcp-smoke.jsonl)" -eq 3

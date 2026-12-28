@@ -147,6 +147,7 @@ share. `sendvet` surfaces them so the decision is yours, made on purpose.
 
 ```console
 sendvet check <file.docx|file.xlsx|file.pptx> [--json] [--fail-on warn|high|critical] [--lang en|zh]
+sendvet mcp [--lang en|zh]   # MCP server over stdio (tool: check_office_file)
 ```
 
 - `--json` — emit a machine-readable report instead of human-readable text.
@@ -187,7 +188,7 @@ $ sendvet check examples/leaky-deck.pptx --json
 
 ```json
 {
-  "tool": "sendvet", "version": "0.1.17",
+  "tool": "sendvet", "version": "0.1.18",
   "file": "examples/leaky-deck.pptx", "kind": "pptx", "parts": 6, "verdict": "do-not-send",
   "findings": [
     {"severity": "high", "code": "HIDDEN_SLIDE", "count": 1, "location": "ppt/slides/", "message": "hidden slide(s) present", "message_zh": "含隐藏幻灯片", "fix": "delete hidden slides you do not intend to share", "fix_zh": "删除不打算分享的隐藏幻灯片"},
@@ -212,6 +213,35 @@ fi
 
 An agent skill for driving `sendvet` is included at
 [`skills/sendvet/SKILL.md`](skills/sendvet/SKILL.md).
+### MCP server (Claude Code / Cursor / any MCP client)
+
+`sendvet mcp` serves the same check over stdio as an MCP tool,
+`check_office_file` (required argument: `path`). It returns exactly the
+`check --json` report — read `verdict` (`clean` / `review` /
+`do-not-send`; on `do-not-send`, stop and ask the user). A file that
+cannot be checked at all comes back as `isError`. Read-only, sensitive
+values never echoed, same as the CLI. Tool descriptions are bilingual
+(Chinese first by default, English first with `sendvet mcp --lang en`).
+
+One-line setup: `cargo install sendvet`, then add this to your MCP
+client config (Claude Code `.mcp.json`, Cursor `~/.cursor/mcp.json`, …):
+
+```json
+{
+  "mcpServers": {
+    "sendvet": {
+      "command": "sendvet",
+      "args": ["mcp"]
+    }
+  }
+}
+```
+
+Or let your AI do it — paste one sentence: "Please install sendvet
+(`cargo install sendvet`) and register it as an MCP server named
+sendvet with command `sendvet` and args `["mcp"]`, then check my Office
+files with `check_office_file` before sending them."
+
 
 ## Privacy and safety model
 
@@ -234,22 +264,22 @@ your responsibility, and no checker can know what you meant to share.
 
 ## Install
 
-Prebuilt binaries for v0.1.17 are on
-[GitHub Releases](https://github.com/xiaoyuzhou21/sendvet/releases/tag/v0.1.17):
+Prebuilt binaries for v0.1.18 are on
+[GitHub Releases](https://github.com/xiaoyuzhou21/sendvet/releases/tag/v0.1.18):
 
 | Platform | Download |
 | --- | --- |
-| Linux x86_64 | [sendvet-v0.1.17-linux-x86_64.tar.gz](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.17/sendvet-v0.1.17-linux-x86_64.tar.gz) |
-| Linux arm64 | [sendvet-v0.1.17-linux-arm64.tar.gz](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.17/sendvet-v0.1.17-linux-arm64.tar.gz) |
-| macOS arm64 (Apple Silicon) | [sendvet-v0.1.17-macos-arm64.tar.gz](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.17/sendvet-v0.1.17-macos-arm64.tar.gz) |
-| macOS x86_64 (Intel) | [sendvet-v0.1.17-macos-x86_64.tar.gz](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.17/sendvet-v0.1.17-macos-x86_64.tar.gz) |
-| Windows x86_64 | [sendvet-v0.1.17-windows-x86_64.zip](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.17/sendvet-v0.1.17-windows-x86_64.zip) (contains `sendvet.exe`) |
-| Offline demo page | [sendvet-demo.html](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.17/sendvet-demo.html) |
-| Checksums | [SHA256SUMS.txt](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.17/SHA256SUMS.txt) (covers all assets above) |
+| Linux x86_64 | [sendvet-v0.1.18-linux-x86_64.tar.gz](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.18/sendvet-v0.1.18-linux-x86_64.tar.gz) |
+| Linux arm64 | [sendvet-v0.1.18-linux-arm64.tar.gz](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.18/sendvet-v0.1.18-linux-arm64.tar.gz) |
+| macOS arm64 (Apple Silicon) | [sendvet-v0.1.18-macos-arm64.tar.gz](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.18/sendvet-v0.1.18-macos-arm64.tar.gz) |
+| macOS x86_64 (Intel) | [sendvet-v0.1.18-macos-x86_64.tar.gz](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.18/sendvet-v0.1.18-macos-x86_64.tar.gz) |
+| Windows x86_64 | [sendvet-v0.1.18-windows-x86_64.zip](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.18/sendvet-v0.1.18-windows-x86_64.zip) (contains `sendvet.exe`) |
+| Offline demo page | [sendvet-demo.html](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.18/sendvet-demo.html) |
+| Checksums | [SHA256SUMS.txt](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.18/SHA256SUMS.txt) (covers all assets above) |
 
 Each archive contains the `sendvet` binary (`sendvet.exe` on Windows) and the
-MIT `LICENSE`. On Linux/macOS: `tar -xzf sendvet-v0.1.17-<platform>.tar.gz`,
-then run `./sendvet-v0.1.17-<platform>/sendvet check <file>`. On Windows, unzip
+MIT `LICENSE`. On Linux/macOS: `tar -xzf sendvet-v0.1.18-<platform>.tar.gz`,
+then run `./sendvet-v0.1.18-<platform>/sendvet check <file>`. On Windows, unzip
 and run `sendvet.exe check <file>`. Verify downloads with
 `sha256sum -c SHA256SUMS.txt` (macOS: `shasum -a 256 -c SHA256SUMS.txt`).
 Binaries are not code-signed: macOS may quarantine the download (clear it
@@ -268,7 +298,7 @@ $ ./target/release/sendvet check <file>
 Or install from [crates.io](https://crates.io/crates/sendvet): `cargo install sendvet`.
 
 - Binary size: roughly 416 KiB (stripped release build; 426,296 bytes, the v0.1.10 Linux x86_64 asset, measured 2026-12-27)
-- Tests: 45 unit tests, all passing (2026-12-28); each release platform also runs them plus a smoke check on a native runner
+- Tests: 60 unit tests, all passing (2026-12-28); each release platform also runs them plus a smoke check on a native runner
 - Performance: checks the bundled examples in well under a second locally
 
 ## Related tools

@@ -2,8 +2,10 @@
 //! Read-only. Never modifies the file, never echoes sensitive values.
 #![forbid(unsafe_code)]
 
+mod json;
+
 use std::collections::BTreeMap;
-use std::io::Read;
+use std::io::{BufRead, Read, Write};
 use std::process::ExitCode;
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -2620,6 +2622,7 @@ sendvet — before you send that Office file, check what is still hiding inside.
 
 USAGE:
   sendvet check <file.docx|file.xlsx|file.pptx> [--json] [--fail-on warn|high|critical] [--lang en|zh]
+  sendvet mcp [--lang en|zh]   MCP server over stdio (tool: check_office_file)
   sendvet --help [--lang en|zh]
   sendvet --version
 
@@ -2665,6 +2668,7 @@ sendvet — 发送 Office 文件之前，先查清里面还藏着什么。
 
 用法：
   sendvet check <文件.docx|文件.xlsx|文件.pptx> [--json] [--fail-on warn|high|critical] [--lang en|zh]
+  sendvet mcp [--lang en|zh]   stdio 上的 MCP 服务器（工具：check_office_file）
   sendvet --help [--lang en|zh]
   sendvet --version
 
@@ -2717,6 +2721,77 @@ fn usage_error(msg: &str, zh: bool) -> ExitCode {
     ExitCode::from(2)
 }
 
+/// Read and check one Office file. Shared by `check` and the MCP tool so
+/// both return exactly the same report. Read-only; the error string is
+/// already localised and never contains sensitive values from the file.
+fn check_file(file: &str, zh: bool) -> Result<Report, String> {
+    let meta = std::fs::metadata(file).map_err(|e| {
+        if zh {
+            format!("无法读取 {file}：{}", io_error_zh(&e))
+        } else {
+            format!("cannot read {file}: {e}")
+        }
+    })?;
+    if meta.len() > MAX_FILE {
+        return Err(if zh {
+            format!("文件太大（{} 字节），拒绝检查", meta.len())
+        } else {
+            format!("file too large ({} bytes), refusing", meta.len())
+        });
+    }
+    let data = std::fs::read(file).map_err(|e| {
+        if zh {
+            format!("无法读取 {file}：{}", io_error_zh(&e))
+        } else {
+            format!("cannot read {file}: {e}")
+        }
+    })?;
+    let entries = parse_central(&data).map_err(|e| error_text(&e, zh))?;
+    let names: Vec<String> = entries.iter().map(|e| e.name.clone()).collect();
+    let mut parts: BTreeMap<String, String> = BTreeMap::new();
+    let mut media: BTreeMap<String, Vec<u8>> = BTreeMap::new();
+    let mut total_read: u64 = 0;
+    for e in &entries {
+        if e.name.ends_with('/') {
+            continue;
+        }
+        if is_image_part(&e.name) {
+            // Metadata lives in the image header; a bounded head read is
+            // enough and keeps huge photos cheap. An unreadable image
+            // part must not block the rest of the check.
+            const MAX_IMAGE_HEAD: u64 = 4 * 1024 * 1024;
+            total_read += e.uncomp_size.min(MAX_IMAGE_HEAD);
+            if total_read > MAX_TOTAL_READ {
+                return Err(t(
+                    zh,
+                    "package expands too large, refusing",
+                    "包解压后太大，拒绝检查",
+                )
+                .to_string());
+            }
+            if let Ok(bytes) = read_part_capped(&data, e, MAX_IMAGE_HEAD) {
+                media.insert(e.name.clone(), bytes);
+            }
+            continue;
+        }
+        if !is_text_part(&e.name) {
+            continue;
+        }
+        total_read += e.uncomp_size.min(MAX_PART_READ);
+        if total_read > MAX_TOTAL_READ {
+            return Err(t(
+                zh,
+                "package expands too large, refusing",
+                "包解压后太大，拒绝检查",
+            )
+            .to_string());
+        }
+        let bytes = read_part(&data, e).map_err(|err| error_text(&err, zh))?;
+        parts.insert(e.name.clone(), String::from_utf8_lossy(&bytes).into_owned());
+    }
+    analyze_with_media(&names, &parts, &media).map_err(|e| error_text(&e, zh))
+}
+
 fn main() -> ExitCode {
     let raw_args: Vec<String> = std::env::args().skip(1).collect();
     // `--lang` is honoured anywhere, including next to `--help` and on
@@ -2741,6 +2816,19 @@ fn main() -> ExitCode {
     if args[0] == "--version" || args[0] == "-V" {
         println!("sendvet {VERSION}");
         return ExitCode::from(0);
+    }
+    if args[0] == "mcp" {
+        if args.len() > 1 {
+            return usage_error(
+                &format!(
+                    "{} {}",
+                    t(zh, "unexpected extra argument", "多余的参数"),
+                    args[1]
+                ),
+                zh,
+            );
+        }
+        return run_mcp(zh);
     }
     if args[0] != "check" {
         return usage_error(
@@ -2812,102 +2900,10 @@ fn main() -> ExitCode {
         }
     };
 
-    let meta = match std::fs::metadata(&file) {
-        Ok(m) => m,
-        Err(e) => {
-            if zh {
-                eprintln!("sendvet: 无法读取 {file}：{}", io_error_zh(&e));
-            } else {
-                eprintln!("sendvet: cannot read {file}: {e}");
-            }
-            return ExitCode::from(2);
-        }
-    };
-    if meta.len() > MAX_FILE {
-        if zh {
-            eprintln!("sendvet: 文件太大（{} 字节），拒绝检查", meta.len());
-        } else {
-            eprintln!("sendvet: file too large ({} bytes), refusing", meta.len());
-        }
-        return ExitCode::from(2);
-    }
-    let data = match std::fs::read(&file) {
-        Ok(d) => d,
-        Err(e) => {
-            if zh {
-                eprintln!("sendvet: 无法读取 {file}：{}", io_error_zh(&e));
-            } else {
-                eprintln!("sendvet: cannot read {file}: {e}");
-            }
-            return ExitCode::from(2);
-        }
-    };
-    let entries = match parse_central(&data) {
-        Ok(e) => e,
-        Err(e) => {
-            eprintln!("sendvet: {}", error_text(&e, zh));
-            return ExitCode::from(2);
-        }
-    };
-    let names: Vec<String> = entries.iter().map(|e| e.name.clone()).collect();
-    let mut parts: BTreeMap<String, String> = BTreeMap::new();
-    let mut media: BTreeMap<String, Vec<u8>> = BTreeMap::new();
-    let mut total_read: u64 = 0;
-    for e in &entries {
-        if e.name.ends_with('/') {
-            continue;
-        }
-        if is_image_part(&e.name) {
-            // Metadata lives in the image header; a bounded head read is
-            // enough and keeps huge photos cheap. An unreadable image
-            // part must not block the rest of the check.
-            const MAX_IMAGE_HEAD: u64 = 4 * 1024 * 1024;
-            total_read += e.uncomp_size.min(MAX_IMAGE_HEAD);
-            if total_read > MAX_TOTAL_READ {
-                eprintln!(
-                    "sendvet: {}",
-                    t(
-                        zh,
-                        "package expands too large, refusing",
-                        "包解压后太大，拒绝检查"
-                    )
-                );
-                return ExitCode::from(2);
-            }
-            if let Ok(bytes) = read_part_capped(&data, e, MAX_IMAGE_HEAD) {
-                media.insert(e.name.clone(), bytes);
-            }
-            continue;
-        }
-        if !is_text_part(&e.name) {
-            continue;
-        }
-        total_read += e.uncomp_size.min(MAX_PART_READ);
-        if total_read > MAX_TOTAL_READ {
-            eprintln!(
-                "sendvet: {}",
-                t(
-                    zh,
-                    "package expands too large, refusing",
-                    "包解压后太大，拒绝检查"
-                )
-            );
-            return ExitCode::from(2);
-        }
-        match read_part(&data, e) {
-            Ok(bytes) => {
-                parts.insert(e.name.clone(), String::from_utf8_lossy(&bytes).into_owned());
-            }
-            Err(err) => {
-                eprintln!("sendvet: {}", error_text(&err, zh));
-                return ExitCode::from(2);
-            }
-        }
-    }
-    let report = match analyze_with_media(&names, &parts, &media) {
+    let report = match check_file(&file, zh) {
         Ok(r) => r,
-        Err(e) => {
-            eprintln!("sendvet: {}", error_text(&e, zh));
+        Err(msg) => {
+            eprintln!("sendvet: {msg}");
             return ExitCode::from(2);
         }
     };
@@ -2920,6 +2916,206 @@ fn main() -> ExitCode {
         ExitCode::from(1)
     } else {
         ExitCode::from(0)
+    }
+}
+
+// ---------------------------------------------------------------------------
+// MCP over stdio (newline-delimited JSON-RPC 2.0)
+// ---------------------------------------------------------------------------
+//
+// `sendvet mcp [--lang zh|en]` serves one read-only tool,
+// `check_office_file`, returning exactly the `check --json` report (as
+// both text content and structuredContent). Findings are a successful
+// result — read `verdict` (`clean` / `review` / `do-not-send`); only a
+// file that could not be checked at all is `isError`. Sensitive values
+// are never echoed, same as the CLI. Nothing is written to stdout except
+// protocol messages.
+
+/// MCP protocol versions this server speaks, newest first. Negotiation:
+/// echo the client's version when we know it, otherwise answer with the
+/// newest we support (the client then decides whether to proceed).
+const MCP_VERSIONS: [&str; 4] = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
+
+fn run_mcp(zh: bool) -> ExitCode {
+    let stdin = std::io::stdin();
+    let mut stdout = std::io::stdout().lock();
+    for line in stdin.lock().lines() {
+        let line = match line {
+            Ok(l) => l,
+            Err(_) => break,
+        };
+        if line.trim().is_empty() {
+            continue;
+        }
+        if let Some(response) = handle_rpc(&line, zh) {
+            let _ = writeln!(stdout, "{response}");
+            let _ = stdout.flush();
+        }
+    }
+    ExitCode::SUCCESS
+}
+
+fn rpc_result(id: &json::Value, result_json: &str) -> String {
+    format!(
+        "{{\"jsonrpc\":\"2.0\",\"id\":{},\"result\":{}}}",
+        id.to_string_compact(),
+        result_json
+    )
+}
+
+fn rpc_error(id: &json::Value, code: i64, message: &str) -> String {
+    format!(
+        "{{\"jsonrpc\":\"2.0\",\"id\":{},\"error\":{{\"code\":{},\"message\":\"{}\"}}}}",
+        id.to_string_compact(),
+        code,
+        json::escape(message)
+    )
+}
+
+fn handle_rpc(line: &str, zh: bool) -> Option<String> {
+    let req = match json::parse(line) {
+        Ok(v) => v,
+        Err(e) => {
+            return Some(rpc_error(
+                &json::Value::Null,
+                -32700,
+                &format!("{}: {e}", t(zh, "parse error", "解析错误")),
+            ));
+        }
+    };
+    if !matches!(req, json::Value::Obj(_)) {
+        return Some(rpc_error(
+            &json::Value::Null,
+            -32600,
+            t(zh, "invalid request", "无效请求"),
+        ));
+    }
+    let method = req.get("method").and_then(|m| m.as_str()).unwrap_or("");
+    let id = req.get("id").cloned().unwrap_or(json::Value::Null);
+    let is_notification = req.get("id").is_none();
+    match method {
+        "initialize" => {
+            let proto = match req
+                .get("params")
+                .and_then(|p| p.get("protocolVersion"))
+                .and_then(|p| p.as_str())
+            {
+                Some(v) if MCP_VERSIONS.contains(&v) => v,
+                _ => MCP_VERSIONS[0],
+            };
+            Some(rpc_result(
+                &id,
+                &format!(
+                    "{{\"protocolVersion\":\"{proto}\",\"capabilities\":{{\"tools\":{{\"listChanged\":false}}}},\"serverInfo\":{{\"name\":\"sendvet\",\"version\":\"{VERSION}\"}},\"instructions\":\"{}\"}}",
+                    json::escape(t(
+                        zh,
+                        "Read-only pre-send leak check for docx/xlsx/pptx. Call check_office_file with a path before sending, sharing or uploading an Office file; verdict do-not-send means stop and ask the user. Sensitive values are never echoed.",
+                        "发送前只读体检 docx/xlsx/pptx。发送、分享或上传 Office 文件前，先用路径调用 check_office_file；verdict 为 do-not-send 时停下并询问用户。敏感值绝不回显。",
+                    ))
+                ),
+            ))
+        }
+        "ping" => Some(rpc_result(&id, "{}")),
+        "tools/list" => Some(rpc_result(&id, tools_list(zh))),
+        "tools/call" => Some(handle_tool_call(&id, req.get("params"), zh)),
+        m if m.starts_with("notifications/") => None,
+        _ => {
+            if is_notification {
+                None
+            } else {
+                Some(rpc_error(
+                    &id,
+                    -32601,
+                    &format!("{}: {method}", t(zh, "method not found", "方法不存在")),
+                ))
+            }
+        }
+    }
+}
+
+/// Tool description: Chinese first by default (`--lang zh` or a Chinese
+/// locale), English first with `--lang en`; both languages always present.
+fn tools_list(zh: bool) -> &'static str {
+    if zh {
+        TOOLS_LIST_ZH
+    } else {
+        TOOLS_LIST_EN
+    }
+}
+
+const TOOLS_LIST_ZH: &str = r#"{"tools":[{"name":"check_office_file","description":"发送 Office 文件（docx/xlsx/pptx）之前只读体检里面藏着什么：veryHidden/隐藏工作表、隐藏行列、未接受修订、批注与作者身份、隐藏幻灯片、演讲者备注、透视缓存、外部链接/数据连接（内嵌密码、本地路径）、宏、嵌入对象、元数据等。返回与 CLI --json 同语义的报告（verdict: clean/review/do-not-send；do-not-send 时不要发送，先问用户）。只报类型/数量/位置，敏感值绝不回显，绝不修改文件；不是杀毒软件，也不清理文件，PDF 不检查。 | Read-only pre-send leak check for an Office file (docx/xlsx/pptx): veryHidden/hidden sheets, hidden rows/columns, unaccepted revisions, comments and author identities, hidden slides, speaker notes, pivot caches, external links/data connections (embedded passwords, local paths), macros, embedded objects, metadata and more. Returns the same report as CLI --json (verdict: clean/review/do-not-send; on do-not-send, stop and ask the user). Type/count/location only — sensitive values are never echoed and the file is never modified. Not an antivirus, not a cleaner; PDFs are not checked.","inputSchema":{"type":"object","properties":{"path":{"type":"string","description":"要体检的一个 Office 文件路径（.docx/.xlsx/.pptx）| Path to one Office file to check (.docx/.xlsx/.pptx)"}},"required":["path"],"additionalProperties":false},"annotations":{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}}]}"#;
+
+const TOOLS_LIST_EN: &str = r#"{"tools":[{"name":"check_office_file","description":"Read-only pre-send leak check for an Office file (docx/xlsx/pptx): veryHidden/hidden sheets, hidden rows/columns, unaccepted revisions, comments and author identities, hidden slides, speaker notes, pivot caches, external links/data connections (embedded passwords, local paths), macros, embedded objects, metadata and more. Returns the same report as CLI --json (verdict: clean/review/do-not-send; on do-not-send, stop and ask the user). Type/count/location only — sensitive values are never echoed and the file is never modified. Not an antivirus, not a cleaner; PDFs are not checked. | 发送 Office 文件（docx/xlsx/pptx）之前只读体检里面藏着什么：veryHidden/隐藏工作表、隐藏行列、未接受修订、批注与作者身份、隐藏幻灯片、演讲者备注、透视缓存、外部链接/数据连接（内嵌密码、本地路径）、宏、嵌入对象、元数据等。返回与 CLI --json 同语义的报告（verdict: clean/review/do-not-send；do-not-send 时不要发送，先问用户）。只报类型/数量/位置，敏感值绝不回显，绝不修改文件；不是杀毒软件，也不清理文件，PDF 不检查。","inputSchema":{"type":"object","properties":{"path":{"type":"string","description":"Path to one Office file to check (.docx/.xlsx/.pptx) | 要体检的一个 Office 文件路径（.docx/.xlsx/.pptx）"}},"required":["path"],"additionalProperties":false},"annotations":{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}}]}"#;
+
+fn tool_error(id: &json::Value, message: &str) -> String {
+    rpc_result(
+        id,
+        &format!(
+            "{{\"content\":[{{\"type\":\"text\",\"text\":\"{}\"}}],\"isError\":true}}",
+            json::escape(message)
+        ),
+    )
+}
+
+fn handle_tool_call(id: &json::Value, params: Option<&json::Value>, zh: bool) -> String {
+    // Every tools/call failure is an isError result, never a crash and
+    // never a protocol error the client might mistake for a dead server.
+    let params = match params {
+        Some(p) => p,
+        None => return tool_error(id, t(zh, "missing params", "缺少 params")),
+    };
+    let name = params.get("name").and_then(|n| n.as_str()).unwrap_or("");
+    if name != "check_office_file" {
+        return tool_error(
+            id,
+            &format!("{}: {name}", t(zh, "unknown tool", "未知工具")),
+        );
+    }
+    let args = params
+        .get("arguments")
+        .cloned()
+        .unwrap_or(json::Value::Null);
+    let path = match args.get("path") {
+        Some(json::Value::Str(p)) if !p.is_empty() => p.clone(),
+        Some(json::Value::Str(_)) | None => {
+            return tool_error(
+                id,
+                t(
+                    zh,
+                    "check_office_file needs a path",
+                    "check_office_file 需要 path（要体检的文件路径）",
+                ),
+            )
+        }
+        Some(_) => {
+            return tool_error(
+                id,
+                t(
+                    zh,
+                    "check_office_file path must be a string",
+                    "check_office_file 的 path 必须是字符串",
+                ),
+            )
+        }
+    };
+    match check_file(&path, zh) {
+        Ok(report) => {
+            let report_json = json_report(&path, &report);
+            // structuredContent must be compact: the pretty CLI report is
+            // multi-line and would break newline-delimited framing.
+            let compact = json::parse(&report_json)
+                .map(|v| v.to_string_compact())
+                .unwrap_or_else(|_| "{}".to_string());
+            rpc_result(
+                id,
+                &format!(
+                    "{{\"content\":[{{\"type\":\"text\",\"text\":\"{}\"}}],\"structuredContent\":{},\"isError\":false}}",
+                    json::escape(report_json.trim_end()),
+                    compact
+                ),
+            )
+        }
+        Err(msg) => tool_error(id, &msg),
     }
 }
 
@@ -4489,6 +4685,205 @@ mod tests {
         assert_eq!(
             r.findings.iter().filter(|x| x.sev == Sev::Critical).count(),
             2
+        );
+    }
+
+    // ---------- MCP stdio ----------
+
+    #[test]
+    fn mcp_initialize_negotiates_protocol_version() {
+        let known = handle_rpc(
+            r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"t","version":"0"}}}"#,
+            true,
+        )
+        .unwrap();
+        assert!(
+            known.contains(r#""protocolVersion":"2024-11-05""#),
+            "{known}"
+        );
+        assert!(known.contains(r#""name":"sendvet""#));
+        // Unknown/future version: answer with the newest we support.
+        let unknown = handle_rpc(
+            r#"{"jsonrpc":"2.0","id":"abc","method":"initialize","params":{"protocolVersion":"2999-01-01"}}"#,
+            false,
+        )
+        .unwrap();
+        assert!(
+            unknown.contains(&format!(r#""protocolVersion":"{}""#, MCP_VERSIONS[0])),
+            "{unknown}"
+        );
+        assert!(unknown.contains(r#""id":"abc""#), "string id preserved");
+    }
+
+    #[test]
+    fn mcp_ping_tools_list_and_notifications() {
+        let ping = handle_rpc(r#"{"jsonrpc":"2.0","id":2,"method":"ping"}"#, true).unwrap();
+        assert!(ping.contains(r#""result":{}"#), "{ping}");
+        for zh in [true, false] {
+            let list = handle_rpc(r#"{"jsonrpc":"2.0","id":3,"method":"tools/list"}"#, zh).unwrap();
+            assert!(list.contains(r#""name":"check_office_file""#), "{list}");
+            assert!(list.contains(r#""required":["path"]"#), "{list}");
+            assert!(list.contains("发送 Office 文件"), "zh description: {list}");
+            assert!(
+                list.contains("Read-only pre-send"),
+                "en description: {list}"
+            );
+            // The list must be valid JSON end to end.
+            json::parse(&list).unwrap();
+        }
+        // Chinese first by default, English first with --lang en.
+        let zh_list = tools_list(true);
+        assert!(zh_list.find("发送 Office").unwrap() < zh_list.find("Read-only").unwrap());
+        let en_list = tools_list(false);
+        assert!(en_list.find("Read-only").unwrap() < en_list.find("发送 Office").unwrap());
+        assert!(handle_rpc(
+            r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#,
+            true
+        )
+        .is_none());
+        let unknown = handle_rpc(r#"{"jsonrpc":"2.0","id":4,"method":"nope"}"#, true).unwrap();
+        assert!(unknown.contains("-32601"), "{unknown}");
+        let garbage = handle_rpc("{oops", true).unwrap();
+        assert!(garbage.contains("-32700"), "{garbage}");
+    }
+
+    #[test]
+    fn mcp_tool_call_errors_are_is_error_not_crashes() {
+        for (req, zh) in [
+            (
+                r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"check_office_file","arguments":{}}}"#,
+                true,
+            ),
+            (
+                r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"check_office_file","arguments":{"path":42}}}"#,
+                true,
+            ),
+            (
+                r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"other_tool","arguments":{"path":"x.xlsx"}}}"#,
+                false,
+            ),
+            (r#"{"jsonrpc":"2.0","id":1,"method":"tools/call"}"#, true),
+            (
+                r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"check_office_file","arguments":{"path":"/nonexistent/nope.xlsx"}}}"#,
+                true,
+            ),
+        ] {
+            let out = handle_rpc(req, zh).unwrap();
+            assert!(out.contains(r#""isError":true"#), "{req} -> {out}");
+            json::parse(&out).unwrap();
+        }
+        let missing = handle_rpc(
+            r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"check_office_file","arguments":{"path":"/nonexistent/nope.xlsx"}}}"#,
+            true,
+        )
+        .unwrap();
+        assert!(missing.contains("文件不存在"), "{missing}");
+    }
+
+    /// Minimal stored (method 0) zip: enough for parse_central/read_part.
+    fn stored_zip(entries: &[(&str, &str)]) -> Vec<u8> {
+        let mut out = Vec::new();
+        let mut central = Vec::new();
+        for (name, body) in entries {
+            let offset = out.len() as u32;
+            out.extend_from_slice(b"PK\x03\x04");
+            out.extend_from_slice(&[0u8; 26]); // header fields patched below
+            let n = out.len();
+            out[n - 12..n - 8].copy_from_slice(&(body.len() as u32).to_le_bytes());
+            out[n - 8..n - 4].copy_from_slice(&(body.len() as u32).to_le_bytes());
+            out[n - 4..n - 2].copy_from_slice(&(name.len() as u16).to_le_bytes());
+            out.extend_from_slice(name.as_bytes());
+            out.extend_from_slice(body.as_bytes());
+
+            central.extend_from_slice(b"PK\x01\x02");
+            central.extend_from_slice(&[0u8; 42]);
+            let c = central.len();
+            central[c - 26..c - 22].copy_from_slice(&(body.len() as u32).to_le_bytes());
+            central[c - 22..c - 18].copy_from_slice(&(body.len() as u32).to_le_bytes());
+            central[c - 18..c - 16].copy_from_slice(&(name.len() as u16).to_le_bytes());
+            central[c - 4..c].copy_from_slice(&offset.to_le_bytes());
+            central.extend_from_slice(name.as_bytes());
+        }
+        let cd_off = out.len() as u32;
+        let cd_size = central.len() as u32;
+        out.extend_from_slice(&central);
+        out.extend_from_slice(b"PK\x05\x06");
+        out.extend_from_slice(&[0u8; 18]);
+        let e = out.len();
+        out[e - 14..e - 12].copy_from_slice(&(entries.len() as u16).to_le_bytes());
+        out[e - 12..e - 10].copy_from_slice(&(entries.len() as u16).to_le_bytes());
+        out[e - 10..e - 6].copy_from_slice(&cd_size.to_le_bytes());
+        out[e - 6..e - 2].copy_from_slice(&cd_off.to_le_bytes());
+        out
+    }
+
+    #[test]
+    fn mcp_tool_call_report_matches_cli_json_and_never_echoes_canary() {
+        let canary = "CANARY-SECRET-9f27";
+        let zip = stored_zip(&[
+            ("xl/workbook.xml", "<workbook><sheets><sheet name=\"S\" state=\"veryHidden\"/></sheets></workbook>"),
+            (
+                "xl/connections.xml",
+                &format!("<connections><connection id=\"1\"><dbPr connection=\"Server=db;Password={canary}\"/></connection></connections>"),
+            ),
+            (
+                "docProps/core.xml",
+                &format!("<cp:coreProperties><dc:creator>{canary}</dc:creator></cp:coreProperties>"),
+            ),
+        ]);
+        let path =
+            std::env::temp_dir().join(format!("sendvet-mcp-test-{}.xlsx", std::process::id()));
+        std::fs::write(&path, &zip).unwrap();
+        let path_str = path.to_string_lossy().into_owned();
+
+        let req = format!(
+            r#"{{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{{"name":"check_office_file","arguments":{{"path":"{}"}}}}}}"#,
+            json::escape(&path_str)
+        );
+        let out = handle_rpc(&req, true).unwrap();
+        let _ = std::fs::remove_file(&path);
+
+        assert!(!out.contains(canary), "canary echoed over MCP: {out}");
+        assert!(
+            !out.contains('\n'),
+            "response must be one NDJSON line: {out}"
+        );
+        assert!(out.contains(r#""isError":false"#), "{out}");
+        // structuredContent carries the same report as `check --json`.
+        let v = json::parse(&out).unwrap();
+        let structured = v
+            .get("result")
+            .and_then(|r| r.get("structuredContent"))
+            .unwrap();
+        assert_eq!(
+            structured.get("verdict").and_then(|x| x.as_str()),
+            Some("do-not-send")
+        );
+        let Some(json::Value::Arr(findings)) = structured.get("findings") else {
+            panic!("findings not an array")
+        };
+        let codes: Vec<&str> = findings
+            .iter()
+            .filter_map(|f| f.get("code").and_then(|c| c.as_str()))
+            .collect();
+        assert!(codes.contains(&"VERY_HIDDEN_SHEET"), "{codes:?}");
+        assert!(codes.contains(&"DATA_CONNECTION_CREDENTIAL"), "{codes:?}");
+        assert!(codes.contains(&"METADATA"), "{codes:?}");
+        // text content is the same JSON report, parseable on its own.
+        let Some(json::Value::Arr(content)) = v.get("result").and_then(|r| r.get("content")) else {
+            panic!("content not an array")
+        };
+        let text = content
+            .first()
+            .and_then(|c| c.get("text"))
+            .and_then(|t| t.as_str())
+            .unwrap();
+        assert_eq!(
+            json::parse(text)
+                .unwrap()
+                .get("verdict")
+                .and_then(|x| x.as_str()),
+            Some("do-not-send")
         );
     }
 }

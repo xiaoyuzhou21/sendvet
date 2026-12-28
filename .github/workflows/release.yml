@@ -94,6 +94,11 @@ jobs:
           echo "evil-quote exit code: $evil_code (expected 1)"
           test "$evil_code" -eq 1
           grep -q '"verdict": "do-not-send"' evil-report.json
+          printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"ci","version":"0"}}}' '{"jsonrpc":"2.0","method":"notifications/initialized"}' '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"check_office_file","arguments":{"path":"examples/evil-quote.xlsx"}}}' | "$bin" mcp --lang zh > mcp-smoke.jsonl
+          cat mcp-smoke.jsonl
+          grep -q '"name":"check_office_file"' mcp-smoke.jsonl
+          grep -q '"verdict":"do-not-send"' mcp-smoke.jsonl
+          test "$(wc -l < mcp-smoke.jsonl)" -eq 3
       - name: Stage package
         shell: bash
         run: |
@@ -185,7 +190,7 @@ jobs:
           )
 
           cat > release-notes.md <<'EOF'
-          发送 Office 文件之前，先查清里面还藏着什么：只读体检 docx/xlsx/pptx——veryHidden/隐藏工作表、隐藏行列、修订、批注（含 threaded 线程批注）、批注作者身份、隐藏幻灯片、演讲者备注、数据透视表缓存、外部数据连接（内嵌密码、本地路径）、指向隐藏表的定义名称、指向本地路径的外部链接、宏、嵌入对象、custom XML、自定义文档属性、元数据等。敏感值绝不回显。JSON + 退出码供 AI agent / CI 过闸。界面双语：`--lang zh|en` 任意位置可用，默认跟随 locale（LC_ALL > LC_MESSAGES > LANG 含 zh 为中文）；离线演示页中文默认、可切换 English。
+          发送 Office 文件之前，先查清里面还藏着什么：只读体检 docx/xlsx/pptx——veryHidden/隐藏工作表、隐藏行列、修订、批注（含 threaded 线程批注）、批注作者身份、隐藏幻灯片、演讲者备注、数据透视表缓存、外部数据连接（内嵌密码、本地路径）、指向隐藏表的定义名称、指向本地路径的外部链接、宏、嵌入对象、custom XML、自定义文档属性、元数据等。敏感值绝不回显。JSON + 退出码供 AI agent / CI 过闸；`sendvet mcp` 另提供 MCP stdio 服务器（工具 `check_office_file`，Claude Code/Cursor 一句话接入：`cargo install sendvet` 后 command `sendvet`、args `["mcp"]`）。界面双语：`--lang zh|en` 任意位置可用，默认跟随 locale（LC_ALL > LC_MESSAGES > LANG 含 zh 为中文）；离线演示页中文默认、可切换 English。
 
           ## 下载
 
@@ -205,13 +210,13 @@ jobs:
 
           二进制未做代码签名：macOS 可能隔离下载文件（Gatekeeper 拦截时用 `xattr -d com.apple.quarantine ./sendvet` 清除），Windows SmartScreen 首次运行可能警告。
 
-          不是杀毒软件，也不是清理工具；PDF 不检查。crates.io 尚未发布；也可从源码 `cargo build --release` 构建。
+          不是杀毒软件，也不是清理工具；PDF 不检查。crates.io：`cargo install sendvet`；也可从源码 `cargo build --release` 构建。
 
           ---
 
           ## English
 
-          Read-only pre-send leak check for docx/xlsx/pptx: veryHidden/hidden sheets, hidden rows/columns, tracked changes, comments (incl. threaded), comment-author identities, hidden slides, speaker notes, PivotTable cache, external data connections (embedded passwords, local paths), defined names pointing at hidden sheets, external links to local paths, macros, embedded objects, custom XML, custom document properties, metadata. Sensitive values are never echoed. JSON + exit codes for AI agents. Bilingual interface: `--lang zh|en` anywhere, default follows the locale (LC_ALL > LC_MESSAGES > LANG containing zh means Chinese); the offline demo page defaults to Chinese with an English toggle.
+          Read-only pre-send leak check for docx/xlsx/pptx: veryHidden/hidden sheets, hidden rows/columns, tracked changes, comments (incl. threaded), comment-author identities, hidden slides, speaker notes, PivotTable cache, external data connections (embedded passwords, local paths), defined names pointing at hidden sheets, external links to local paths, macros, embedded objects, custom XML, custom document properties, metadata. Sensitive values are never echoed. JSON + exit codes for AI agents; `sendvet mcp` also serves an MCP stdio server (tool `check_office_file`; one-line Claude Code/Cursor setup: `cargo install sendvet`, then command `sendvet`, args `["mcp"]`). Bilingual interface: `--lang zh|en` anywhere, default follows the locale (LC_ALL > LC_MESSAGES > LANG containing zh means Chinese); the offline demo page defaults to Chinese with an English toggle.
 
           ## Downloads
 
@@ -231,7 +236,7 @@ jobs:
 
           Binaries are not code-signed: macOS may quarantine the download (clear it with `xattr -d com.apple.quarantine ./sendvet` if Gatekeeper blocks it) and Windows SmartScreen may warn on first run.
 
-          Not an antivirus, not a cleaner, PDF not checked. crates.io: not yet published; building from source with `cargo build --release` also works.
+          Not an antivirus, not a cleaner, PDF not checked. crates.io: `cargo install sendvet`; building from source with `cargo build --release` also works.
           EOF
           sed -i "s/__TAG__/$TAG/g" release-notes.md
           cat release-notes.md

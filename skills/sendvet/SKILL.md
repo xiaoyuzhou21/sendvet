@@ -34,7 +34,20 @@ files (unsupported — exit code `2`).
 
 ```sh
 sendvet check <file.docx|file.xlsx|file.pptx> [--json] [--fail-on warn|high|critical]
+sendvet mcp [--lang zh|en]   # MCP server over stdio (tool: check_office_file)
 ```
+
+If your client supports MCP, prefer registering sendvet once
+(`cargo install sendvet`, then command `sendvet`, args `["mcp"]` in
+the client's `mcpServers` config — Claude Code `.mcp.json`, Cursor
+`~/.cursor/mcp.json`) and calling the `check_office_file` tool with
+`{"path": "<file>"}`. It returns the same JSON report as
+`check --json` (text content + `structuredContent`): branch on
+`verdict` — `do-not-send` means stop and ask the user, `review` means
+surface the warnings, `clean` means no check fired. `isError: true`
+means the file could not be checked at all (missing/unsupported) —
+never treat that as clear. Tool descriptions are bilingual, Chinese
+first by default (`--lang en` for English first).
 
 - Prefer `--json` so you can parse findings reliably.
 - `--fail-on` sets the lowest severity that fails the check (exit `1`).
@@ -110,7 +123,7 @@ JSON shape (real, from the bundled example):
 
 ```json
 {
-  "tool": "sendvet", "version": "0.1.17",
+  "tool": "sendvet", "version": "0.1.18",
   "file": "examples/leaky-deck.pptx", "kind": "pptx", "parts": 6, "verdict": "do-not-send",
   "findings": [
     {"severity": "high", "code": "SPEAKER_NOTES", "count": 1, "location": "ppt/notesSlides/", "message": "speaker notes present; your talk track travels with the deck", "message_zh": "含演讲者备注，你的讲稿会随演示文件发出", "fix": "send a notes-free copy if notes are private", "fix_zh": "备注私密时发送无备注副本"}

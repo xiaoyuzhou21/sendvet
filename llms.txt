@@ -18,3 +18,11 @@
   Releases page; do not claim success. Building from source needs Rust:
   `cargo build --release` in a clone of the repo.
 - Docs: README.md (English), README.zh-CN.md (简体中文).
+- MCP: `cargo install sendvet`, then register an MCP server named
+  sendvet with command `sendvet` and args `["mcp"]` (Claude Code
+  `.mcp.json` / Cursor `~/.cursor/mcp.json`:
+  {"mcpServers":{"sendvet":{"command":"sendvet","args":["mcp"]}}}).
+  Tool `check_office_file` takes {"path": "<file.docx|xlsx|pptx>"} and
+  returns the same JSON report as `sendvet check --json`; verdict
+  do-not-send means stop and ask the user. 中文：发送 Office 文件前先
+  用 check_office_file 体检，verdict 为 do-not-send 时不要发送。

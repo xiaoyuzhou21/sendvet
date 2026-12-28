@@ -144,6 +144,7 @@ irm https://raw.githubusercontent.com/xiaoyuzhou21/sendvet/main/install.ps1 | ie
 
 ```console
 sendvet check <file.docx|file.xlsx|file.pptx> [--json] [--fail-on warn|high|critical] [--lang en|zh]
+sendvet mcp [--lang en|zh]   # stdio 上的 MCP 服务器（工具：check_office_file）
 ```
 
 - `--json` —— 输出机器可读的报告，而不是给人看的文本。
@@ -180,7 +181,7 @@ $ sendvet check examples/leaky-deck.pptx --json
 
 ```json
 {
-  "tool": "sendvet", "version": "0.1.17",
+  "tool": "sendvet", "version": "0.1.18",
   "file": "examples/leaky-deck.pptx", "kind": "pptx", "parts": 6, "verdict": "do-not-send",
   "findings": [
     {"severity": "high", "code": "HIDDEN_SLIDE", "count": 1, "location": "ppt/slides/", "message": "hidden slide(s) present", "message_zh": "含隐藏幻灯片", "fix": "delete hidden slides you do not intend to share", "fix_zh": "删除不打算分享的隐藏幻灯片"},
@@ -207,6 +208,35 @@ fi
 
 驱动 `sendvet` 的 agent skill 在
 [`skills/sendvet/SKILL.md`](skills/sendvet/SKILL.md)。
+### MCP 服务器（Claude Code / Cursor / 任意 MCP 客户端）
+
+`sendvet mcp` 把同一套体检通过 stdio 提供为 MCP 工具
+`check_office_file`（必填参数 `path`）。返回与 `check --json` 完全
+同语义的报告——看 `verdict`（`clean` / `review` / `do-not-send`；
+`do-not-send` 时不要发送，先问用户）。文件根本查不了时返回
+`isError`。只读、敏感值绝不回显，与 CLI 一致。工具描述中英双语，
+默认中文在前，`sendvet mcp --lang en` 时英文在前。
+
+一句话接入：先 `cargo install sendvet`，再把下面这段加进 MCP
+客户端配置（Claude Code 的 `.mcp.json`、Cursor 的
+`~/.cursor/mcp.json` 等）：
+
+```json
+{
+  "mcpServers": {
+    "sendvet": {
+      "command": "sendvet",
+      "args": ["mcp"]
+    }
+  }
+}
+```
+
+或者让 AI 帮你装——复制这一句：「请帮我安装 sendvet
+（`cargo install sendvet`），并把它注册为名为 sendvet 的 MCP
+服务器，command 为 `sendvet`、args 为 `["mcp"]`，之后发送 Office
+文件前先用 `check_office_file` 体检。」
+
 
 ## 隐私与安全模型
 
@@ -228,22 +258,22 @@ fi
 
 ## 安装
 
-v0.1.17 预编译二进制在
-[GitHub Releases](https://github.com/xiaoyuzhou21/sendvet/releases/tag/v0.1.17)：
+v0.1.18 预编译二进制在
+[GitHub Releases](https://github.com/xiaoyuzhou21/sendvet/releases/tag/v0.1.18)：
 
 | 平台 | 下载 |
 | --- | --- |
-| Linux x86_64 | [sendvet-v0.1.17-linux-x86_64.tar.gz](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.17/sendvet-v0.1.17-linux-x86_64.tar.gz) |
-| Linux arm64 | [sendvet-v0.1.17-linux-arm64.tar.gz](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.17/sendvet-v0.1.17-linux-arm64.tar.gz) |
-| macOS arm64（Apple Silicon） | [sendvet-v0.1.17-macos-arm64.tar.gz](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.17/sendvet-v0.1.17-macos-arm64.tar.gz) |
-| macOS x86_64（Intel） | [sendvet-v0.1.17-macos-x86_64.tar.gz](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.17/sendvet-v0.1.17-macos-x86_64.tar.gz) |
-| Windows x86_64 | [sendvet-v0.1.17-windows-x86_64.zip](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.17/sendvet-v0.1.17-windows-x86_64.zip)（含 `sendvet.exe`） |
-| 离线演示页 | [sendvet-demo.html](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.17/sendvet-demo.html) |
-| 校验和 | [SHA256SUMS.txt](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.17/SHA256SUMS.txt)（覆盖以上全部资产） |
+| Linux x86_64 | [sendvet-v0.1.18-linux-x86_64.tar.gz](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.18/sendvet-v0.1.18-linux-x86_64.tar.gz) |
+| Linux arm64 | [sendvet-v0.1.18-linux-arm64.tar.gz](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.18/sendvet-v0.1.18-linux-arm64.tar.gz) |
+| macOS arm64（Apple Silicon） | [sendvet-v0.1.18-macos-arm64.tar.gz](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.18/sendvet-v0.1.18-macos-arm64.tar.gz) |
+| macOS x86_64（Intel） | [sendvet-v0.1.18-macos-x86_64.tar.gz](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.18/sendvet-v0.1.18-macos-x86_64.tar.gz) |
+| Windows x86_64 | [sendvet-v0.1.18-windows-x86_64.zip](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.18/sendvet-v0.1.18-windows-x86_64.zip)（含 `sendvet.exe`） |
+| 离线演示页 | [sendvet-demo.html](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.18/sendvet-demo.html) |
+| 校验和 | [SHA256SUMS.txt](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.18/SHA256SUMS.txt)（覆盖以上全部资产） |
 
 每个压缩包含 `sendvet` 二进制（Windows 为 `sendvet.exe`）和 MIT
-`LICENSE`。Linux/macOS：`tar -xzf sendvet-v0.1.17-<平台>.tar.gz` 后运行
-`./sendvet-v0.1.17-<平台>/sendvet check <文件>`；Windows 解压后运行
+`LICENSE`。Linux/macOS：`tar -xzf sendvet-v0.1.18-<平台>.tar.gz` 后运行
+`./sendvet-v0.1.18-<平台>/sendvet check <文件>`；Windows 解压后运行
 `sendvet.exe check <文件>`。下载校验：
 `sha256sum -c SHA256SUMS.txt`（macOS 用 `shasum -a 256 -c SHA256SUMS.txt`）。
 二进制未做代码签名：macOS 可能隔离下载文件（被 Gatekeeper 拦时用
@@ -262,7 +292,7 @@ $ ./target/release/sendvet check <file>
 也可以从 [crates.io](https://crates.io/crates/sendvet) 装：`cargo install sendvet`。
 
 - 二进制体积：约 416 KiB（release stripped；v0.1.10 Linux x86_64 资产 426,296 字节，2026-12-27 实测）
-- 测试：45 个单元测试全绿（2026-12-28）；每个发布平台还会在原生 runner 上跑测试加冒烟检查
+- 测试：60 个单元测试全绿（2026-12-28）；每个发布平台还会在原生 runner 上跑测试加冒烟检查
 - 性能：本地检查自带样例远低于 1 秒
 
 ## 同系列工具
