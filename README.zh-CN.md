@@ -2,6 +2,8 @@
 
 # sendvet
 
+> 🛠️ **维护模式**：本项目仍可用，欢迎提 issue；后续只修真 bug 与安全问题，不再加新功能。
+
 **发送 Office 文件之前，先查清里面还藏着什么。**
 
 [![CI](https://img.shields.io/github/actions/workflow/status/xiaoyuzhou21/sendvet/ci.yml?branch=main&label=CI)](https://github.com/xiaoyuzhou21/sendvet/actions)
