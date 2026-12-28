@@ -79,6 +79,8 @@ embedded-image EXIF/XMP or comment/text-chunk metadata (incl. GPS
 location), hidden shapes, hyperlink tooltips/screen tips,
 external-link cached values, Excel formulas reaching outside the workbook
 (DDE, WEBSERVICE/RTD fetching, HYPERLINK to a local path),
+embedded SVG images (metadata/title/description/comments or editor file
+name, external web/local references, script/event handlers),
 author/company metadata, and hidden text.
 Default severities: `veryHidden` sheets, pivot caches, data models, macros, embedded
 objects, ActiveX controls, local-path external links, and data connections with embedded
@@ -108,7 +110,7 @@ JSON shape (real, from the bundled example):
 
 ```json
 {
-  "tool": "sendvet", "version": "0.1.16",
+  "tool": "sendvet", "version": "0.1.17",
   "file": "examples/leaky-deck.pptx", "kind": "pptx", "parts": 6, "verdict": "do-not-send",
   "findings": [
     {"severity": "high", "code": "SPEAKER_NOTES", "count": 1, "location": "ppt/notesSlides/", "message": "speaker notes present; your talk track travels with the deck", "message_zh": "含演讲者备注，你的讲稿会随演示文件发出", "fix": "send a notes-free copy if notes are private", "fix_zh": "备注私密时发送无备注副本"}

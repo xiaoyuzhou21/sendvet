@@ -21,7 +21,8 @@ PowerPoint 自定义标记、Word 邮件合并数据源（含内嵌密码）、
 图表数据缓存、嵌入字体、自定义 UI 部件、Excel 文件共享身份、
 拉取外部/本地内容的 Word 域代码（含 DDE）、Office 加载项
 （webextensions）、保护密码哈希、作者/公司元数据、隐藏文字、隐藏形状、
-超链接工具提示/屏幕提示，以及外部链接缓存值。
+超链接工具提示/屏幕提示、外部链接缓存值，以及
+含元数据、外部引用或脚本的嵌入 SVG 图片。
 
 它只报告**发现了什么类型、有多少、在哪里**——默认绝不回显敏感值本身
 （不输出批注内容、不输出备注内容、不输出作者姓名、不输出本地路径），
@@ -133,6 +134,7 @@ irm https://raw.githubusercontent.com/xiaoyuzhou21/sendvet/main/install.ps1 | ie
 | 超链接工具提示/屏幕提示（仅悬停时显示的文字） | docx、xlsx、pptx | warn |
 | 外部链接缓存值（`xl/externalLinks/` 中源工作簿的单元格） | xlsx | warn |
 | 伸出工作簿之外的公式（DDE、`WEBSERVICE`/`RTD` 拉取远程数据、指向本地路径的 `HYPERLINK`） | xlsx | high / critical |
+| 嵌入 SVG 图片（`media/*.svg`）：元数据/标题/说明/注释或编辑器原始文件名；外部网络/本地引用；脚本/事件处理程序 | docx, xlsx, pptx | warn / high / high |
 
 级别只是默认的分诊参考，不是对文档的判决：隐藏工作表可能是有意的，
 演讲者备注也可能正是你想分享的。`sendvet` 把它们摆出来，让决定由你
@@ -178,7 +180,7 @@ $ sendvet check examples/leaky-deck.pptx --json
 
 ```json
 {
-  "tool": "sendvet", "version": "0.1.16",
+  "tool": "sendvet", "version": "0.1.17",
   "file": "examples/leaky-deck.pptx", "kind": "pptx", "parts": 6, "verdict": "do-not-send",
   "findings": [
     {"severity": "high", "code": "HIDDEN_SLIDE", "count": 1, "location": "ppt/slides/", "message": "hidden slide(s) present", "message_zh": "含隐藏幻灯片", "fix": "delete hidden slides you do not intend to share", "fix_zh": "删除不打算分享的隐藏幻灯片"},
@@ -226,22 +228,22 @@ fi
 
 ## 安装
 
-v0.1.16 预编译二进制在
-[GitHub Releases](https://github.com/xiaoyuzhou21/sendvet/releases/tag/v0.1.16)：
+v0.1.17 预编译二进制在
+[GitHub Releases](https://github.com/xiaoyuzhou21/sendvet/releases/tag/v0.1.17)：
 
 | 平台 | 下载 |
 | --- | --- |
-| Linux x86_64 | [sendvet-v0.1.16-linux-x86_64.tar.gz](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.16/sendvet-v0.1.16-linux-x86_64.tar.gz) |
-| Linux arm64 | [sendvet-v0.1.16-linux-arm64.tar.gz](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.16/sendvet-v0.1.16-linux-arm64.tar.gz) |
-| macOS arm64（Apple Silicon） | [sendvet-v0.1.16-macos-arm64.tar.gz](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.16/sendvet-v0.1.16-macos-arm64.tar.gz) |
-| macOS x86_64（Intel） | [sendvet-v0.1.16-macos-x86_64.tar.gz](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.16/sendvet-v0.1.16-macos-x86_64.tar.gz) |
-| Windows x86_64 | [sendvet-v0.1.16-windows-x86_64.zip](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.16/sendvet-v0.1.16-windows-x86_64.zip)（含 `sendvet.exe`） |
-| 离线演示页 | [sendvet-demo.html](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.16/sendvet-demo.html) |
-| 校验和 | [SHA256SUMS.txt](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.16/SHA256SUMS.txt)（覆盖以上全部资产） |
+| Linux x86_64 | [sendvet-v0.1.17-linux-x86_64.tar.gz](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.17/sendvet-v0.1.17-linux-x86_64.tar.gz) |
+| Linux arm64 | [sendvet-v0.1.17-linux-arm64.tar.gz](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.17/sendvet-v0.1.17-linux-arm64.tar.gz) |
+| macOS arm64（Apple Silicon） | [sendvet-v0.1.17-macos-arm64.tar.gz](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.17/sendvet-v0.1.17-macos-arm64.tar.gz) |
+| macOS x86_64（Intel） | [sendvet-v0.1.17-macos-x86_64.tar.gz](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.17/sendvet-v0.1.17-macos-x86_64.tar.gz) |
+| Windows x86_64 | [sendvet-v0.1.17-windows-x86_64.zip](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.17/sendvet-v0.1.17-windows-x86_64.zip)（含 `sendvet.exe`） |
+| 离线演示页 | [sendvet-demo.html](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.17/sendvet-demo.html) |
+| 校验和 | [SHA256SUMS.txt](https://github.com/xiaoyuzhou21/sendvet/releases/download/v0.1.17/SHA256SUMS.txt)（覆盖以上全部资产） |
 
 每个压缩包含 `sendvet` 二进制（Windows 为 `sendvet.exe`）和 MIT
-`LICENSE`。Linux/macOS：`tar -xzf sendvet-v0.1.16-<平台>.tar.gz` 后运行
-`./sendvet-v0.1.16-<平台>/sendvet check <文件>`；Windows 解压后运行
+`LICENSE`。Linux/macOS：`tar -xzf sendvet-v0.1.17-<平台>.tar.gz` 后运行
+`./sendvet-v0.1.17-<平台>/sendvet check <文件>`；Windows 解压后运行
 `sendvet.exe check <文件>`。下载校验：
 `sha256sum -c SHA256SUMS.txt`（macOS 用 `shasum -a 256 -c SHA256SUMS.txt`）。
 二进制未做代码签名：macOS 可能隔离下载文件（被 Gatekeeper 拦时用

@@ -268,9 +268,11 @@ fn is_text_part(name: &str) -> bool {
 fn is_image_part(name: &str) -> bool {
     let lower = name.to_ascii_lowercase();
     lower.contains("/media/")
-        && [".jpg", ".jpeg", ".png", ".tif", ".tiff", ".webp", ".gif"]
-            .iter()
-            .any(|ext| lower.ends_with(ext))
+        && [
+            ".jpg", ".jpeg", ".png", ".tif", ".tiff", ".webp", ".gif", ".svg",
+        ]
+        .iter()
+        .any(|ext| lower.ends_with(ext))
 }
 
 /// Tag ids in a TIFF IFD0 block (the structure inside JPEG/PNG/WebP EXIF
@@ -620,6 +622,88 @@ fn element_nonempty(xml: &str, tag: &str) -> bool {
     false
 }
 
+/// (metadata items, external references, script items) in one embedded
+/// SVG image. Office stores SVG pictures as `media/*.svg` — plain XML —
+/// so the original editor file travels verbatim: `<metadata>` /
+/// `<title>` / `<desc>` / `<foreignObject>` and XML comments never
+/// render, editor attributes (`sodipodi:docname`) keep the original
+/// file name, `href` / CSS `url()` can point at web or local files,
+/// and `<script>` / event handlers run when the extracted SVG is
+/// opened in a browser. Counts only; no text, name or target is ever
+/// returned. Internal fragments (`#id`) and `data:` URIs are
+/// self-contained and stay quiet, as do empty elements and
+/// whitespace-only comments.
+fn svg_issues(svg: &str) -> (usize, usize, usize) {
+    let mut meta = 0usize;
+    for tag in ["metadata", "title", "desc", "foreignObject"] {
+        if element_nonempty(svg, tag) {
+            meta += 1;
+        }
+    }
+    let mut rest = svg;
+    while let Some(i) = rest.find("<!--") {
+        let after = &rest[i + 4..];
+        match after.find("-->") {
+            Some(j) => {
+                if !after[..j].trim().is_empty() {
+                    meta += 1;
+                }
+                rest = &after[j + 3..];
+            }
+            None => break,
+        }
+    }
+    meta += attr_values(svg, "sodipodi:docname")
+        .iter()
+        .filter(|v| !v.trim().is_empty())
+        .count();
+
+    let mut external = 0usize;
+    // `href="` also matches the tail of `xlink:href="`.
+    for v in attr_values(svg, "href") {
+        let v = v.trim();
+        if !v.is_empty() && !v.starts_with('#') && !v.to_ascii_lowercase().starts_with("data:") {
+            external += 1;
+        }
+    }
+    let lower = svg.to_ascii_lowercase();
+    let mut rest = lower.as_str();
+    while let Some(i) = rest.find("url(") {
+        let after = rest[i + 4..].trim_start_matches([' ', '\t', '\n', '\r', '"', '\'']);
+        if !after.starts_with('#') && !after.starts_with("data:") {
+            external += 1;
+        }
+        rest = &rest[i + 4..];
+    }
+    // `@import "x.css"` string form; `@import url(...)` counted above.
+    let mut rest = lower.as_str();
+    while let Some(i) = rest.find("@import") {
+        let after = rest[i + 7..].trim_start();
+        if after.starts_with('"') || after.starts_with('\'') {
+            external += 1;
+        }
+        rest = &rest[i + 7..];
+    }
+
+    let mut script = 0usize;
+    let mut rest = svg;
+    while let Some(i) = rest.find("<script") {
+        let after = &rest[i + 7..];
+        if matches!(
+            after.chars().next(),
+            Some('>') | Some(' ') | Some('\t') | Some('\n') | Some('\r') | Some('/')
+        ) {
+            script += 1;
+        }
+        rest = after;
+    }
+    for handler in ["onload", "onerror", "onclick", "onmouseover", "onbegin"] {
+        script += attr_values(svg, handler).len();
+        script += count_sub(svg, &format!("{handler}='"));
+    }
+    (meta, external, script)
+}
+
 struct Report {
     kind: &'static str,
     parts: usize,
@@ -745,7 +829,15 @@ fn analyze_with_media(
     // though nothing on screen shows it. Structure only; no value (least
     // of all coordinates) is ever read into the report. GPS escalates.
     let (mut image_gps, mut image_meta) = (0usize, 0usize);
-    for bytes in media.values() {
+    let (mut svg_meta, mut svg_external, mut svg_script) = (0usize, 0usize, 0usize);
+    for (name, bytes) in media {
+        if name.to_ascii_lowercase().ends_with(".svg") {
+            let (m, e, s) = svg_issues(&String::from_utf8_lossy(bytes));
+            svg_meta += m;
+            svg_external += e;
+            svg_script += s;
+            continue;
+        }
         match image_metadata(bytes) {
             (_, true) => image_gps += 1,
             (true, false) => image_meta += 1,
@@ -765,6 +857,32 @@ fn analyze_with_media(
             "嵌入图片含 EXIF/XMP 或注释/文本块元数据（设备、作者、时间戳或备注）；会随文件发出（不回显具体值）".into(),
             "strip image metadata before sending if device/author details should not travel",
             "如设备/作者信息不应随文件发出，发送前清除图片元数据"));
+    }
+    // Embedded SVG images (media/*.svg): plain XML, so the editor's
+    // original file travels verbatim — metadata/title/desc/comments
+    // and the original file name never render in Office, hrefs can
+    // point outside the package, and script runs if the extracted
+    // SVG is opened in a browser. Counts only; values never shown.
+    if svg_meta > 0 {
+        f.push(finding(Sev::Warn, "SVG_METADATA", svg_meta, "media/*.svg",
+            "embedded SVG image(s) carry metadata/title/description/comments or the original editor file name; none of it renders, but it travels with the file (values not shown)".into(),
+            "嵌入的 SVG 图片含元数据/标题/说明/注释或编辑器原始文件名；画面上不显示，但会随文件发出（不回显具体值）".into(),
+            "re-export the SVG without metadata/comments (or replace it with a PNG) before sending",
+            "发送前重新导出不含元数据/注释的 SVG，或替换为 PNG"));
+    }
+    if svg_external > 0 {
+        f.push(finding(Sev::High, "SVG_EXTERNAL", svg_external, "media/*.svg",
+            "embedded SVG image(s) reference external web/local files; the targets travel with the file and may be fetched when the SVG is opened outside Office (targets not shown)".into(),
+            "嵌入的 SVG 图片引用了外部网络/本地文件；引用目标会随文件发出，SVG 在 Office 外打开时还可能被加载（不回显目标）".into(),
+            "embed referenced assets into the SVG (or replace it with a PNG) before sending",
+            "发送前把引用的资源内嵌进 SVG，或替换为 PNG"));
+    }
+    if svg_script > 0 {
+        f.push(finding(Sev::High, "SVG_SCRIPT", svg_script, "media/*.svg",
+            "embedded SVG image(s) contain script or event handlers; inert inside Office, but they run if the extracted SVG is opened in a browser".into(),
+            "嵌入的 SVG 图片含脚本或事件处理程序；在 Office 内不运行，但解包后用浏览器打开 SVG 时会执行".into(),
+            "remove script/handlers from the SVG (or replace it with a PNG) before sending",
+            "发送前删除 SVG 中的脚本/事件处理程序，或替换为 PNG"));
     }
     // Alternative text (descr="..." on pictures/shapes): invisible in
     // normal view, but it travels with the file and often carries
@@ -4037,6 +4155,68 @@ mod tests {
             image_metadata(b"GIF89a\x01\0\x01\0\0\0\0\x21\xfe\x05ab"),
             (false, false)
         );
+    }
+
+    #[test]
+    fn svg_metadata_external_and_script_found_never_echoed() {
+        // An Inkscape-flavoured SVG: metadata, title, generator comment
+        // and the original file name never render; the image href and
+        // CSS import point outside the package; script + onload run in
+        // a browser. Canaries must not reach the report.
+        let svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" \
+             xmlns:sodipodi=\"http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd\" \
+             sodipodi:docname=\"secret-original.svg\" onload=\"secretHandler()\">\
+             <!-- Generator: secret-editor 1.0 -->\
+             <metadata><rdf>secret-author</rdf></metadata>\
+             <title>secret-title</title>\
+             <style>@import \"secret-theme.css\";</style>\
+             <image href=\"file:///C:/Users/secret-name/pic.png\"/>\
+             <script>secretScript()</script>\
+             <rect width=\"10\" height=\"10\"/></svg>";
+        let (n, p) = parts(&[("ppt/presentation.xml", "<p:presentation/>")]);
+        let media: BTreeMap<String, Vec<u8>> =
+            [("ppt/media/image1.svg".to_string(), svg.as_bytes().to_vec())]
+                .into_iter()
+                .collect();
+        let r = analyze_with_media(&n, &p, &media).unwrap();
+        let get = |code: &str| {
+            r.findings
+                .iter()
+                .find(|x| x.code == code)
+                .unwrap_or_else(|| panic!("missing {code}"))
+        };
+        // metadata + title + comment + docname.
+        assert_eq!(
+            (get("SVG_METADATA").sev, get("SVG_METADATA").count),
+            (Sev::Warn, 4)
+        );
+        // file: href + @import string.
+        assert_eq!(
+            (get("SVG_EXTERNAL").sev, get("SVG_EXTERNAL").count),
+            (Sev::High, 2)
+        );
+        // <script> + onload.
+        assert_eq!(
+            (get("SVG_SCRIPT").sev, get("SVG_SCRIPT").count),
+            (Sev::High, 2)
+        );
+        for x in &r.findings {
+            assert!(!x.en.contains("secret") && !x.zh.contains("secret"));
+        }
+    }
+
+    #[test]
+    fn benign_svg_stays_quiet() {
+        // Internal fragment refs, data: URIs, empty title/desc and a
+        // whitespace-only comment are self-contained / empty: no finding.
+        // A longer element name (<titlex>) is not a <title>.
+        let svg = "<svg xmlns=\"http://www.w3.org/2000/svg\">\
+             <!--   --><title></title><desc> </desc><titlex>note</titlex>\
+             <defs><linearGradient id=\"g\"/></defs>\
+             <rect fill=\"url(#g)\"/>\
+             <use href=\"#shape\"/>\
+             <image href=\"data:image/png;base64,iVBORw0KGgo=\"/></svg>";
+        assert_eq!(svg_issues(svg), (0, 0, 0));
     }
 
     #[test]

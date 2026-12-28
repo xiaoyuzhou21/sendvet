@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.17] - 2026-12-28
+
+### Added
+
+- Embedded-SVG check (`media/*.svg`): Office stores SVG pictures as
+  plain XML, so the editor's original file travels verbatim and was
+  previously not read at all. Non-rendering carriers — `<metadata>` /
+  `<title>` / `<desc>` / `<foreignObject>`, XML comments (editor
+  generator stamps) and the original editor file name
+  (`sodipodi:docname`) — are `warn`; references outside the package
+  (`href` / `xlink:href`, CSS `url()` / `@import` to web or local
+  files) and `<script>` / event handlers (inert in Office, live when
+  the extracted SVG is opened in a browser) are `high`. Internal
+  fragments (`#id`), `data:` URIs, empty elements and whitespace-only
+  comments stay quiet. Count only; text, names and targets are never
+  shown.
+- 2 new unit tests (53 total), including canary tests proving SVG
+  metadata, file names, reference targets and script never reach the
+  report, and that self-contained SVGs do not false-positive.
+
 ## [0.1.16] - 2026-12-28
 
 ### Changed
