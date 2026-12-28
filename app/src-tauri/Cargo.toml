@@ -1,7 +1,7 @@
 [package]
 name = "sendvet-app"
 # Keep in sync with the CLI version in ../../Cargo.toml.
-version = "0.1.13"
+version = "0.1.18"
 edition = "2021"
 description = "sendvet desktop app: drag an Office file in, get a read-only leak check before you send it."
 license = "MIT"

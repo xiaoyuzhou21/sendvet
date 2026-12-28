@@ -79,7 +79,7 @@ app/
    `sendvet-app`（`Cargo.toml` 的 `[[bin]]` + `tauri.conf.json` 的
    `mainBinaryName`）。App 显示名仍然是 `sendvet`。
 2. **版本号要同步。** `src-tauri/Cargo.toml` 和 `tauri.conf.json`
-   里的版本应跟根目录 CLI 的版本一致（写这份样板时根目录是 0.1.13）。
+   里的版本应跟根目录 CLI 的版本一致（写这份样板时根目录是 0.1.18）。
 
 ## 自己构建
 
