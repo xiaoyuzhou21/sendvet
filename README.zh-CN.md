@@ -61,6 +61,8 @@ irm https://raw.githubusercontent.com/xiaoyuzhou21/sendvet/main/install.ps1 | ie
 
 > 请帮我安装 sendvet：从 https://github.com/xiaoyuzhou21/sendvet 的最新 Release 下载适合我系统的版本，校验 SHA256，装到 PATH 并运行 `sendvet --version` 验证，装好告诉我怎么用（一句话：发送前查 Office 文件泄密点：`sendvet <文件.docx>`）。
 
+有 Rust 工具链也可以从 [crates.io](https://crates.io/crates/sendvet) 装：`cargo install sendvet`
+
 ## 为什么不用 mat2 或 Document Inspector？
 
 两者都是好工具，只是解决相邻的问题。
@@ -255,7 +257,7 @@ $ cargo build --release
 $ ./target/release/sendvet check <file>
 ```
 
-crates.io 尚未发布。
+也可以从 [crates.io](https://crates.io/crates/sendvet) 装：`cargo install sendvet`。
 
 - 二进制体积：约 416 KiB（release stripped；v0.1.10 Linux x86_64 资产 426,296 字节，2026-12-27 实测）
 - 测试：45 个单元测试全绿（2026-12-28）；每个发布平台还会在原生 runner 上跑测试加冒烟检查

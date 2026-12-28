@@ -63,6 +63,8 @@ irm https://raw.githubusercontent.com/xiaoyuzhou21/sendvet/main/install.ps1 | ie
 
 > Please install sendvet for me: download the build for my OS from the latest Release at https://github.com/xiaoyuzhou21/sendvet, verify its SHA256, put it on my PATH, run `sendvet --version` to verify, then tell me how to use it (in one line: check an Office file for leaks before sending: `sendvet <file.docx>`).
 
+With a Rust toolchain, install from [crates.io](https://crates.io/crates/sendvet): `cargo install sendvet`
+
 ## Why not just use mat2 or Document Inspector?
 
 Both are good tools; they solve adjacent problems.
@@ -261,7 +263,7 @@ $ cargo build --release
 $ ./target/release/sendvet check <file>
 ```
 
-crates.io: not yet published.
+Or install from [crates.io](https://crates.io/crates/sendvet): `cargo install sendvet`.
 
 - Binary size: roughly 416 KiB (stripped release build; 426,296 bytes, the v0.1.10 Linux x86_64 asset, measured 2026-12-27)
 - Tests: 45 unit tests, all passing (2026-12-28); each release platform also runs them plus a smoke check on a native runner
