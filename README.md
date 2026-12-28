@@ -2,6 +2,14 @@
 
 # sendvet
 
+> 🧭 **One entry point**: this tool is now collected under
+> [vetkit](https://github.com/xiaoyuzhou21/vetkit) (one binary + one MCP server +
+> one routing Skill, with the full tool index and install guide).
+> This repo stays and remains usable; maintenance is now a slower weekly pass —
+> bug fixes and real-world reports still welcome. Main line:
+> [pipefit](https://github.com/xiaoyuzhou21/pipefit) · Featured:
+> [unpackvet](https://github.com/xiaoyuzhou21/unpackvet).
+
 > 🛠️ **维护模式**：本项目仍可用，欢迎提 issue；后续只修真 bug 与安全问题，不再加新功能。
 > **Maintenance mode:** still usable and issues are welcome; only real bug and security fixes from here, no new features.
 
