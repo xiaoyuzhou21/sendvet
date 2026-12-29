@@ -3,7 +3,7 @@
 # sendvet
 
 > 🧭 **One entry point**: this tool is now collected under
-> [vetkit](https://github.com/xiaoyuzhou21/vetkit) (one binary + one MCP server +
+> [guardvet 守验](https://github.com/xiaoyuzhou21/guardvet) (one binary + one MCP server +
 > one routing Skill, with the full tool index and install guide).
 > This repo stays and remains usable; maintenance is now a slower weekly pass —
 > bug fixes and real-world reports still welcome. Main line:
